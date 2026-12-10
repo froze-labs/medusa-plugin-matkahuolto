@@ -179,6 +179,12 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | `src/modules`, `src/links`, `src/subscribers` | Data models, module links, event subscribers |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 
+## Support
+
+This plugin is made and maintained by [Froze Oy](https://froze.fi). Feel free to ask for help,
+report a bug or suggest a new feature: email support@froze.fi or
+[open an issue](https://github.com/froze-labs/medusa-plugin-matkahuolto/issues).
+
 ## License
 
 [MIT](LICENSE) © Froze Oy
