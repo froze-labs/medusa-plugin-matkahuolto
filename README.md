@@ -12,7 +12,8 @@ Matkahuolto fulfillment plugin for [Medusa](https://medusajs.com) 2.
 ### Shipping methods
 
 Booking any of these needs Matkahuolto's shipment booking API, which the plugin does not support
-yet.
+yet. Until then, the plugin offers a pickup-point parcel option at checkout and you book the
+shipment in Matkahuolto's own service (see [Usage](#usage)).
 
 | Shipping method | Status |
 | --- | --- |
@@ -29,10 +30,10 @@ yet.
 | Feature | Status |
 | --- | --- |
 | Configuration checked at startup, with readable errors | ✅ |
-| Pickup-point search for the storefront checkout, by address or postal code | 🚧 |
-| Pickup-point filters (parcel lockers only, no outdoor lockers, ...) | 🚧 |
-| Chosen pickup point checked at checkout and saved on the order | 🚧 |
-| Pickup point shown on the order in the Medusa admin | 🚧 |
+| Pickup-point search for the storefront checkout, by address or postal code | ✅ |
+| Pickup-point filters (parcel lockers only, no outdoor lockers, ...) | ✅ |
+| Chosen pickup point checked at checkout and saved on the order | ✅ |
+| Pickup point shown on the order in the Medusa admin | ✅ |
 | Parcel tracking: orders marked delivered automatically | 🚧 |
 | Tracking events shown on the order in the Medusa admin | 🚧 |
 | Tracking events for notification plugins (e.g. "ready to be collected") | 🚧 |
@@ -126,6 +127,74 @@ Medusa refuses to start if the options are invalid, with a message naming each p
 `Matkahuolto plugin: invalid options: environment: required`. Messages never include option
 values, so credentials do not end up in logs. Unknown options are rejected, so typos are caught.
 
+## Usage
+
+### Shipping option
+
+In the Medusa admin, create a shipping option with the `matkahuolto_matkahuolto` provider and its
+**Matkahuolto pickup-point parcel** fulfillment option. Set its price as a flat rate: the plugin
+does not calculate prices.
+
+### Storefront: find pickup points
+
+```http
+GET /store/matkahuolto/pickup-points?postal_code=00100
+x-publishable-api-key: <your publishable key>
+```
+
+| Query parameter | Description |
+| --- | --- |
+| `postal_code`, `street_address`, `city` | Where to search near. Give at least `postal_code`, `city` or `cart_id`. |
+| `country_code` | Two-letter country code. Defaults to `FI`. |
+| `cart_id` | Search near the cart's shipping address. Ignored if an address is given in `postal_code`, `street_address` or `city`. |
+| `type` | `all` (default), `lockers` (parcel lockers only), `no_lockers` or `no_outdoor_lockers`. |
+| `limit` | How many pickup points to return, 1–20. Defaults to 5. |
+
+The response lists the nearest pickup points first:
+
+```json
+{
+  "pickup_points": [
+    {
+      "id": "9001",
+      "name": "EXAMPLE SHOP",
+      "type": "parcel_point",
+      "address": { "street": "EXAMPLE STREET 1", "postal_code": "00100", "city": "HELSINKI", "country_code": "FI" },
+      "coordinates": { "latitude": 60.17, "longitude": 24.94 },
+      "distance_km": 0.4
+    }
+  ]
+}
+```
+
+`type` is one of `terminal`, `parcel_point`, `parcel_locker`, `abroad` or `other`. An address
+Matkahuolto can't find returns an empty list. If Matkahuolto's search does not answer, the route
+returns `503` with a message you can show to customers. Results are cached for an hour.
+
+### Storefront: save the customer's choice
+
+Send the chosen pickup point's id when adding the shipping method to the cart:
+
+```http
+POST /store/carts/{cart_id}/shipping-methods
+x-publishable-api-key: <your publishable key>
+Content-Type: application/json
+
+{ "option_id": "so_...", "data": { "pickup_point_id": "9001" } }
+```
+
+The plugin checks the id with Matkahuolto and saves the pickup point's name and address on the
+shipping method; other keys in `data` are dropped. An unknown id is rejected with `400`; if
+Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
+to try again. The admin shows the pickup point on the order page.
+
+### Fulfilling orders
+
+Creating a fulfillment records it in Medusa only: the plugin does not book the shipment with
+Matkahuolto yet. Book it in Matkahuolto's own service, then add the tracking number to the
+fulfillment in the Medusa admin when you mark it shipped. Cancelling a fulfillment does not
+contact Matkahuolto either.
+
 ## Local development
 
 ```bash
@@ -172,10 +241,11 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/api` | Store and admin API routes (planned: pickup points) |
-| `src/jobs` | Scheduled jobs (planned: pickup-point sync, tracking) |
+| `src/lib` | Options, and the client for Matkahuolto's pickup-point search |
+| `src/api` | Store API routes: pickup-point search |
+| `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows exported by the plugin |
-| `src/admin` | Admin widgets and pages |
+| `src/admin` | Admin widgets: the order's pickup point |
 | `src/modules`, `src/links`, `src/subscribers` | Data models, module links, event subscribers |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 

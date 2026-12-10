@@ -1,0 +1,46 @@
+export type OrderPickupPoint = {
+  id: string
+  name: string
+  type: string
+  street: string
+  postalCode: string
+  city: string
+}
+
+type ShippingMethodLike = { data?: Record<string, unknown> | null }
+
+const TYPE_LABELS: Record<string, string> = {
+  terminal: "Matkahuolto terminal",
+  parcel_point: "Parcel point",
+  parcel_locker: "Parcel locker",
+  abroad: "Pickup point abroad",
+}
+
+/** Pickup points the provider stored on the order's shipping methods at checkout. */
+export function pickupPointsFromOrder(order: {
+  shipping_methods?: ShippingMethodLike[] | null
+}): OrderPickupPoint[] {
+  const points: OrderPickupPoint[] = []
+  for (const method of order.shipping_methods ?? []) {
+    const point = method.data?.pickup_point
+    if (!isRecord(point) || typeof point.id !== "string") continue
+    const address = isRecord(point.address) ? point.address : {}
+    points.push({
+      id: point.id,
+      name: text(point.name),
+      type: TYPE_LABELS[text(point.type)] ?? "Pickup point",
+      street: text(address.street),
+      postalCode: text(address.postal_code),
+      city: text(address.city),
+    })
+  }
+  return points
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : ""
+}

@@ -3,6 +3,7 @@ import {
   MedusaError,
 } from "@medusajs/framework/utils"
 import { parseMatkahuoltoOptions, type MatkahuoltoOptions } from "../../lib/options"
+import { PickupPointClient, PickupPointsUnavailableError } from "../../lib/pickup-points/client"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,
@@ -20,10 +21,12 @@ type InjectedDependencies = {
 
 export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
+export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
+
 /**
- * Placeholder Matkahuolto fulfillment provider. It registers with Medusa but does not
- * talk to Matkahuolto yet: it offers no options, rejects shipping options and checkout data,
- * and refuses to book or cancel shipments.
+ * Matkahuolto fulfillment provider. Offers a pickup-point parcel option, checks the customer's
+ * pickup point against Matkahuolto at checkout and records fulfillments in Medusa. Shipments are
+ * not booked with Matkahuolto yet: the merchant books them in Matkahuolto's own service.
  */
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = "matkahuolto"
@@ -37,45 +40,84 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
   }
 
   protected readonly options_: MatkahuoltoProviderOptions
+  protected pickupPoints_: Pick<PickupPointClient, "getById">
 
-  constructor(_container: InjectedDependencies, options: MatkahuoltoProviderOptions) {
+  constructor({ logger }: InjectedDependencies, options: MatkahuoltoProviderOptions) {
     super()
     // Fails Medusa's startup with a readable message when the options are wrong.
     this.options_ = parseMatkahuoltoOptions(options)
+    this.pickupPoints_ = new PickupPointClient({
+      customerNumber: this.options_.customerNumber,
+      logger,
+    })
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
-    return []
+    return [{ id: PICKUP_POINT_PARCEL, name: "Matkahuolto pickup-point parcel" }]
   }
 
-  // No Matkahuolto products exist yet, so no shipping option can be valid.
-  async validateOption(_data: Record<string, unknown>): Promise<boolean> {
-    return false
+  async validateOption(data: Record<string, unknown>): Promise<boolean> {
+    return data.id === PICKUP_POINT_PARCEL
   }
 
+  /**
+   * Checks the pickup point the customer chose and stores Matkahuolto's details of it on the
+   * shipping method, so the order keeps the address even if the point later closes.
+   */
   async validateFulfillmentData(
     _optionData: Record<string, unknown>,
-    _data: Record<string, unknown>,
+    data: Record<string, unknown>,
     _context: ValidateFulfillmentDataContext
   ): Promise<Record<string, unknown>> {
-    throw notImplemented("validateFulfillmentData")
+    const id = typeof data.pickup_point_id === "string" ? data.pickup_point_id.trim() : ""
+    if (!id) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Choose a Matkahuolto pickup point: pickup_point_id is required"
+      )
+    }
+
+    let point
+    try {
+      point = await this.pickupPoints_.getById(id)
+    } catch (error) {
+      if (error instanceof PickupPointsUnavailableError) {
+        throw new MedusaError(
+          MedusaError.Types.UNEXPECTED_STATE,
+          "The pickup point can't be checked right now. Please try again later."
+        )
+      }
+      throw error
+    }
+    if (!point) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "The chosen Matkahuolto pickup point was not found. Choose another pickup point."
+      )
+    }
+
+    // Only what the plugin checked is stored: other keys sent by the storefront are dropped.
+    return { pickup_point_id: id, pickup_point: point }
   }
 
   async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {
     return false
   }
 
+  // Records the fulfillment in Medusa only. The merchant books the shipment with Matkahuolto
+  // and adds its tracking number to the fulfillment.
   async createFulfillment(
-    _data: Record<string, unknown>,
+    data: Record<string, unknown>,
     _items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
     _order: Partial<FulfillmentOrderDTO> | undefined,
     _fulfillment: Partial<Omit<FulfillmentDTO, "provider_id" | "data" | "items">>
   ): Promise<CreateFulfillmentResult> {
-    throw notImplemented("createFulfillment")
+    return { data: { ...data, booked_with_matkahuolto: false }, labels: [] }
   }
 
+  // Nothing was booked with Matkahuolto, so there is nothing to cancel there.
   async cancelFulfillment(_data: Record<string, unknown>): Promise<Record<string, unknown>> {
-    throw notImplemented("cancelFulfillment")
+    return {}
   }
 
   async createReturnFulfillment(
@@ -85,15 +127,15 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
   }
 
   async getFulfillmentDocuments(_data: Record<string, unknown>): Promise<never[]> {
-    throw notImplemented("getFulfillmentDocuments")
+    return []
   }
 
   async getReturnDocuments(_data: Record<string, unknown>): Promise<never[]> {
-    throw notImplemented("getReturnDocuments")
+    return []
   }
 
   async getShipmentDocuments(_data: Record<string, unknown>): Promise<never[]> {
-    throw notImplemented("getShipmentDocuments")
+    return []
   }
 
   async retrieveDocuments(
