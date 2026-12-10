@@ -17,7 +17,7 @@ and an admin UI.
 ## Requirements
 
 - Medusa 2.20 or later
-- Node.js 20 or later
+- Node.js 20.19+ or 22.12+ (Medusa 2.23 itself needs Node 22.22+)
 
 ## Installation
 
@@ -25,11 +25,17 @@ and an admin UI.
 npm install @froze-labs/medusa-plugin-matkahuolto
 ```
 
-Register the provider with the Fulfillment Module in `medusa-config.ts`:
+Add the plugin and register its provider with the Fulfillment Module in `medusa-config.ts`:
 
 ```ts
 module.exports = defineConfig({
   // ...
+  plugins: [
+    {
+      resolve: "@froze-labs/medusa-plugin-matkahuolto",
+      options: {},
+    },
+  ],
   modules: [
     {
       resolve: "@medusajs/medusa/fulfillment",
@@ -80,6 +86,7 @@ Then register the provider in the app's `medusa-config.ts` as shown above.
 ### Tests
 
 ```bash
+npm run typecheck          # TypeScript, including tests
 npm run test:unit
 npm run build              # the checks below use the built package
 npm run check:exports      # the provider path merchants use resolves
@@ -87,8 +94,8 @@ npm run test:integration   # needs a running Postgres
 ```
 
 The integration tests create and drop a database named `medusa-plugin-matkahuolto-integration`.
-Connection settings are read from `.env.test` (`DB_HOST`, `DB_PORT`, `DB_USERNAME`,
-`DB_PASSWORD`); see `.env.example`.
+Connection settings default to `.env.test` (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`);
+exported variables override them.
 
 ### Releases
 

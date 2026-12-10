@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "2.20" is the oldest supported release; "latest" is what package-lock.json pins.
-        medusa: ["2.20", "latest"]
+        # "2.20" is the oldest supported release; "lockfile" is the version package-lock.json pins.
+        medusa: ["2.20", "lockfile"]
 
     services:
       postgres:
@@ -55,6 +55,7 @@ jobs:
       # Lint and build with the pinned devDependencies, as `npm publish` does, so every leg
       # tests the artifact that gets published.
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm run build
 
       # Medusa 2.20 still uses React 18, Vite 7 and @medusajs/ui 4.2.
