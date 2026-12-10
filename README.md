@@ -7,8 +7,7 @@ Matkahuolto fulfillment plugin for [Medusa](https://medusajs.com) 2.
 
 ## Features
 
-✅ Available · 🚧 Next up · ⏳ Planned, waiting for Matkahuolto's API documentation or
-credentials · ❓ Not documented by Matkahuolto
+✅ Available · 🚧 Next up · ⏳ Planned · ❓ Not documented by Matkahuolto
 
 ### Shipping methods
 
