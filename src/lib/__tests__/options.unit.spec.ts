@@ -47,7 +47,7 @@ describe("parseMatkahuoltoOptions", () => {
   })
 
   it("names a missing environment", () => {
-    expect(parseError({ customerNumber: "1234567" }).message).toContain("environment")
+    expect(parseError({ customerNumber: "1234567" }).message).toContain("environment: required")
   })
 
   it("rejects an unknown environment", () => {
@@ -80,6 +80,18 @@ describe("parseMatkahuoltoOptions", () => {
     expect(parseError({ ...valid, customerNumber: true }).message).toContain(
       "customerNumber: must be a string or number"
     )
+  })
+
+  it("rejects a negative or fractional customer number", () => {
+    for (const customerNumber of [-5, 1.5]) {
+      expect(parseError({ ...valid, customerNumber }).message).toContain(
+        "customerNumber: must be a non-negative whole number"
+      )
+    }
+  })
+
+  it("asks for an object when the options are not one", () => {
+    expect(parseError("1234567").message).toContain("options: must be an object")
   })
 
   it("starts error messages with the plugin name", () => {

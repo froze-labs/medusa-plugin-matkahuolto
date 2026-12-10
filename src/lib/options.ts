@@ -6,7 +6,11 @@ const nonEmpty = z.string().trim().min(1, "must not be empty")
 const optionsSchema = z.strictObject({
   /** Matkahuolto customer number. Used for pickup-point search (and booking, later). */
   customerNumber: z
-    .union([z.string(), z.number().int().nonnegative()])
+    .union([z.string(), z.number()])
+    .refine((value) => typeof value === "string" || (Number.isInteger(value) && value >= 0), {
+      message: "must be a non-negative whole number",
+      abort: true,
+    })
     .transform((value) => String(value).trim())
     .pipe(nonEmpty),
   /** Which Matkahuolto servers to use. Required, so nobody books live parcels by accident. */
@@ -45,6 +49,7 @@ export function parseMatkahuoltoOptions(input: unknown): MatkahuoltoOptions {
 
 // What each option must be, for messages about a value of the wrong type.
 const expectedTypes: Record<string, string> = {
+  options: "an object",
   customerNumber: "a string or number",
   environment: "a string",
   tracking: "an object",
@@ -66,10 +71,17 @@ function describeIssue(issue: z.core.$ZodIssue, input: unknown): string {
     return `${path}: must be ${expectedTypes[path] ?? "a valid value"}`
   }
   if (issue.code === "invalid_value") {
+    if (valueAt(input, issue.path) === undefined) {
+      return `${path}: required`
+    }
     return `${path}: must be one of ${issue.values.map((v) => JSON.stringify(v)).join(", ")}`
   }
-  if (issue.code === "too_small") {
+  if (issue.code === "too_small" && issue.origin === "string") {
     return `${path}: must not be empty`
+  }
+  if (issue.code === "custom") {
+    // Only our own refinements produce custom issues, and their messages contain no values.
+    return `${path}: ${issue.message}`
   }
   return `${path}: invalid`
 }
