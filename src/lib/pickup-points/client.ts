@@ -57,7 +57,7 @@ export class PickupPointClient {
   }
 
   private async request(request: PickupPointSearch | { id: string }): Promise<PickupPoint[]> {
-    const key = JSON.stringify(request, Object.keys(request).sort())
+    const key = cacheKey(request)
     const cached = this.cache.get(key)
     if (cached && cached.expires > Date.now()) {
       return cached.points
@@ -81,7 +81,7 @@ export class PickupPointClient {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`)
       }
-      text = await response.text()
+      text = decode(await response.arrayBuffer(), response.headers.get("content-type"))
       return parseSearchResponse(text)
     } catch (error) {
       this.logger?.error(
@@ -123,5 +123,39 @@ export class PickupPointClient {
       this.cache.delete(this.cache.keys().next().value!)
     }
     this.cache.set(key, { expires: Date.now() + this.cacheTtlMs, points })
+  }
+}
+
+// Same search, same key: ignores letter case and surrounding spaces.
+function cacheKey(request: PickupPointSearch | { id: string }): string {
+  const entries = Object.entries(request)
+    .filter(([, value]) => value !== undefined)
+    .map(([name, value]) => [name, typeof value === "string" ? value.trim().toUpperCase() : value])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)))
+  return JSON.stringify(entries)
+}
+
+/**
+ * Decodes Matkahuolto's reply using the charset it declares, in the Content-Type header or the
+ * XML declaration. Without one, reads it as UTF-8 if valid and otherwise as ISO-8859-1.
+ */
+function decode(body: ArrayBuffer, contentType: string | null): string {
+  const bytes = new Uint8Array(body)
+  const head = Buffer.from(bytes.subarray(0, 200)).toString("latin1")
+  const declared =
+    /charset\s*=\s*"?([\w-]+)/i.exec(contentType ?? "")?.[1] ??
+    /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w-]+)["']/i.exec(head)?.[1]
+
+  if (declared) {
+    try {
+      return new TextDecoder(declared).decode(bytes)
+    } catch {
+      // Unknown charset name: fall through to detection.
+    }
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder("iso-8859-1").decode(bytes)
   }
 }

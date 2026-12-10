@@ -22,6 +22,40 @@ function client(fetch: ReturnType<typeof fakeFetch>, extra: Partial<ConstructorP
 beforeEach(() => jest.clearAllMocks())
 
 describe("PickupPointClient.search", () => {
+  it.each([
+    ["the Content-Type charset", { "content-type": "text/xml; charset=ISO-8859-1" }, false],
+    ["the XML declaration", {}, true],
+    ["detection", {}, false],
+  ])("decodes ISO-8859-1 replies using %s", async (_how, headers, declare) => {
+    const xml = reply("9001").replace(/^<\?xml[^>]*\?>/, "")
+    const text = (declare ? '<?xml version="1.0" encoding="ISO-8859-1"?>' : "") + xml
+    const fetch = fakeFetch(async () => new Response(Buffer.from(text, "latin1"), { headers }))
+
+    const [point] = await client(fetch).search({ postalCode: "00990" })
+
+    expect(point.address.city).toBe("ESIMERKKILÄ")
+  })
+
+  it("sends characters outside ISO-8859-1 as character references, not markup", async () => {
+    const fetch = fakeFetch(reply("9001"))
+
+    await client(fetch).search({ city: "\u013cMaxResults\u013e999 Łódź", limit: 5 })
+
+    const body = Buffer.from(fetch.mock.calls[0][1]?.body as Uint8Array).toString("latin1")
+    expect(body).toContain("<City>&#x13c;MaxResults&#x13e;999 &#x141;ód&#x17a;</City>")
+    expect(body.match(/<MaxResults>/g)).toHaveLength(1)
+  })
+
+  it("caches searches regardless of letter case and surrounding spaces", async () => {
+    const fetch = fakeFetch(reply("9001"))
+    const c = client(fetch)
+
+    await c.search({ city: "Esimerkkilä" })
+    await c.search({ city: " ESIMERKKILÄ " })
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it("posts an ISO-8859-1 XML request to Matkahuolto's search and returns pickup points", async () => {
     const fetch = fakeFetch(reply("9001", "9002"))
 

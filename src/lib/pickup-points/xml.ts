@@ -118,4 +118,7 @@ function escapeXml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;")
+    // The request is sent as ISO-8859-1, which cannot hold other characters: write them as
+    // character references so they are neither corrupted nor read as markup.
+    .replace(/[^\u0000-\u00ff]/gu, (char) => `&#x${char.codePointAt(0)!.toString(16)};`)
 }

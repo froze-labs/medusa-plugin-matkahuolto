@@ -56,18 +56,18 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       return provider
     }
 
-    it("stores the chosen pickup point from Matkahuolto", async () => {
+    it("stores only the chosen pickup point, as Matkahuolto describes it", async () => {
       const getById = jest.fn().mockResolvedValue(point)
       const provider = withClient(getById)
 
       const data = await provider.validateFulfillmentData(
         { id: "pickup_point_parcel" },
-        { pickup_point_id: " 9001 ", note: "kept" },
+        { pickup_point_id: " 9001 ", booked_with_matkahuolto: true, note: "dropped" },
         {} as any
       )
 
       expect(getById).toHaveBeenCalledWith("9001")
-      expect(data).toEqual({ note: "kept", pickup_point_id: "9001", pickup_point: point })
+      expect(data).toEqual({ pickup_point_id: "9001", pickup_point: point })
     })
 
     it.each([[{}], [{ pickup_point_id: "" }], [{ pickup_point_id: 9001 }]])(

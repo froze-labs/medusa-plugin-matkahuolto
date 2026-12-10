@@ -119,14 +119,17 @@ describe("GET /store/matkahuolto/pickup-points", () => {
     )
   })
 
-  it("lets explicit address fields override the cart's address", async () => {
-    const { call, search } = setup({
-      carts: [{ id: "cart_1", shipping_address: { postal_code: "00990", country_code: "fi" } }],
+  it("ignores the cart's address when the query gives an address", async () => {
+    const { call, search, graph } = setup({
+      carts: [{ id: "cart_1", shipping_address: { address_1: "Koekatu 1", postal_code: "00990", city: "Esimerkkilä" } }],
     })
 
     await call({ cart_id: "cart_1", postal_code: "00100" })
 
-    expect(search).toHaveBeenCalledWith(expect.objectContaining({ postalCode: "00100" }))
+    expect(graph).not.toHaveBeenCalled()
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ postalCode: "00100", streetAddress: undefined, city: undefined, countryCode: "FI" })
+    )
   })
 
   it("returns 404 for an unknown cart", async () => {

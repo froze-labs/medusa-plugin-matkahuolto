@@ -72,14 +72,20 @@ async function cartAddress(req: MedusaRequest, cartId: string): Promise<Address>
 export function createGetPickupPointsHandler(getClient: (req: MedusaRequest) => Client) {
   return async (req: MedusaRequest, res: MedusaResponse) => {
     const query = parseQuery(req.query)
-    const cart = query.cart_id ? await cartAddress(req, query.cart_id) : {}
+    // An address in the query replaces the cart's address as a whole: mixing the two could
+    // search for one town's postal code with another town's street.
+    const hasQueryAddress = Boolean(query.postal_code || query.street_address || query.city)
+    const address: Address =
+      query.cart_id && !hasQueryAddress
+        ? await cartAddress(req, query.cart_id)
+        : { address_1: query.street_address, postal_code: query.postal_code, city: query.city }
 
     try {
       const points = await getClient(req).search({
-        postalCode: query.postal_code ?? cart.postal_code ?? undefined,
-        streetAddress: query.street_address ?? cart.address_1 ?? undefined,
-        city: query.city ?? cart.city ?? undefined,
-        countryCode: query.country_code ?? cart.country_code?.toUpperCase() ?? "FI",
+        postalCode: address.postal_code ?? undefined,
+        streetAddress: address.address_1 ?? undefined,
+        city: address.city ?? undefined,
+        countryCode: query.country_code ?? address.country_code?.toUpperCase() ?? "FI",
         filter: query.type,
         limit: query.limit,
       })

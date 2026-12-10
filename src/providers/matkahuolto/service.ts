@@ -96,7 +96,8 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
       )
     }
 
-    return { ...data, pickup_point_id: id, pickup_point: point }
+    // Only what the plugin checked is stored: other keys sent by the storefront are dropped.
+    return { pickup_point_id: id, pickup_point: point }
   }
 
   async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {

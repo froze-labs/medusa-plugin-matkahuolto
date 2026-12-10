@@ -146,7 +146,7 @@ x-publishable-api-key: <your publishable key>
 | --- | --- |
 | `postal_code`, `street_address`, `city` | Where to search near. Give at least `postal_code`, `city` or `cart_id`. |
 | `country_code` | Two-letter country code. Defaults to `FI`. |
-| `cart_id` | Search near the cart's shipping address. Address parameters given with it take priority. |
+| `cart_id` | Search near the cart's shipping address. Ignored if an address is given in `postal_code`, `street_address` or `city`. |
 | `type` | `all` (default), `lockers` (parcel lockers only), `no_lockers` or `no_outdoor_lockers`. |
 | `limit` | How many pickup points to return, 1–20. Defaults to 5. |
 
@@ -184,9 +184,9 @@ Content-Type: application/json
 ```
 
 The plugin checks the id with Matkahuolto and saves the pickup point's name and address on the
-shipping method. An unknown id is rejected with `400`; if Matkahuolto's search does not answer,
-the request fails with `500` and a message asking the customer to try again. The admin shows the pickup point on the
-order page.
+shipping method; other keys in `data` are dropped. An unknown id is rejected with `400`; if
+Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
+to try again. The admin shows the pickup point on the order page.
 
 ### Fulfilling orders
 
