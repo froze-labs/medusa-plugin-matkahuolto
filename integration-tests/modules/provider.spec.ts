@@ -19,7 +19,7 @@ moduleIntegrationTestRunner<IFulfillmentModuleService>({
           require.resolve("@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto")
         ),
         id: "matkahuolto",
-        options: {},
+        options: { customerNumber: "1234567", environment: "test" },
       },
     ],
   },

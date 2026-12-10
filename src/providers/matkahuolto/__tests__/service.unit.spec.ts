@@ -2,7 +2,16 @@ import { MedusaError } from "@medusajs/framework/utils"
 import MatkahuoltoFulfillmentProviderService from "../service"
 
 describe("MatkahuoltoFulfillmentProviderService", () => {
-  const service = new MatkahuoltoFulfillmentProviderService({}, {})
+  const service = new MatkahuoltoFulfillmentProviderService(
+    {},
+    { customerNumber: "1234567", environment: "test" }
+  )
+
+  it("refuses to start with invalid options", () => {
+    expect(() => new MatkahuoltoFulfillmentProviderService({}, {} as any)).toThrow(
+      /Matkahuolto plugin: invalid options/
+    )
+  })
 
   it("has the identifier matkahuolto", () => {
     expect(MatkahuoltoFulfillmentProviderService.identifier).toBe("matkahuolto")
