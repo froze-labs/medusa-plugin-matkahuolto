@@ -46,7 +46,8 @@
     "test:unit": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --runInBand --forceExit",
     "test:integration": "TEST_TYPE=integration NODE_OPTIONS=--experimental-vm-modules jest --silent=false --runInBand --forceExit",
     "check:exports": "node -e \"const p=require('@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto'); if(!p.default?.services?.length) throw new Error('provider export missing')\"",
-    "changeset": "changeset"
+    "changeset": "changeset",
+    "typecheck": "tsc -p tsconfig.test.json"
   },
   "devDependencies": {
     "@changesets/cli": "^3.1.0",
