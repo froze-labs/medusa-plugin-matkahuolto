@@ -7,17 +7,58 @@ Matkahuolto fulfillment plugin for [Medusa](https://medusajs.com) 2.
 
 ## Status
 
-Under development. The plugin currently registers a Matkahuolto fulfillment provider in Medusa,
-but it has no carrier features yet: it offers no shipping options and refuses to book shipments.
-Do not use it in production.
+Under development, not ready for production. The plugin registers a Matkahuolto fulfillment
+provider and validates its configuration, but it cannot search pickup points, book shipments or
+track parcels yet. The tables below show what is available and what is coming.
 
-Planned: pickup-point search for the storefront, shipment booking and labels, tracking, returns
-and an admin UI.
+## Features
+
+✅ Available · 🚧 In progress · ⏳ Planned, waiting for Matkahuolto's API documentation or
+credentials · ❓ Not documented by Matkahuolto
+
+### Shipping methods
+
+Booking any of these needs Matkahuolto's shipment booking API, which the plugin does not support
+yet.
+
+| Shipping method | Status |
+| --- | --- |
+| Pickup-point parcel (Lähellä-paketti), with pickup-point search | ⏳ |
+| Parcel to a delivery point (Jakopaketti) | ⏳ |
+| Home delivery (Kotijakelu) | ⏳ |
+| Express parcel (Pikapaketti) | ⏳ |
+| XXS parcel and XXS letterbox delivery | ⏳ |
+| Customer return (Asiakaspalautus) | ⏳ |
+| International pickup-point and delivery parcels | ⏳ |
+
+### Features
+
+| Feature | Status |
+| --- | --- |
+| Configuration checked at startup, with readable errors | ✅ |
+| Pickup-point search for the storefront checkout, by address or postal code | 🚧 |
+| Pickup-point filters (parcel lockers only, no outdoor lockers, ...) | 🚧 |
+| Chosen pickup point checked at checkout and saved on the order | 🚧 |
+| Pickup point shown on the order in the Medusa admin | 🚧 |
+| Parcel tracking: orders marked delivered automatically | 🚧 |
+| Tracking events shown on the order in the Medusa admin | 🚧 |
+| Tracking events for notification plugins (e.g. "ready to be collected") | 🚧 |
+| Shipment booking from the Medusa admin | ⏳ |
+| Labels as PDF (A5 or 100 × 150 mm) | ⏳ |
+| Labels for many orders at once | ⏳ |
+| Multi-parcel shipments | ⏳ |
+| Return shipments with a label or an activation code | ⏳ |
+| Additional services (fragile, large parcel, LQ, ...) | ⏳ |
+| Pickup-point opening hours | ❓ Not in Matkahuolto's pickup-point search |
+| Cancelling a booked shipment | ❓ |
+| Shipping prices calculated by Matkahuolto | ❓ |
 
 ## Requirements
 
 - Medusa 2.20 or later
 - Node.js 20.19+ or 22.12+ (Medusa 2.23 itself needs Node 22.22+)
+- A Matkahuolto customer number. Ask Matkahuolto to enable it for the pickup-point search.
+- For tracking: a tracking username and password, which Matkahuolto creates on request.
 
 ## Installation
 
@@ -25,15 +66,29 @@ and an admin UI.
 npm install @froze-labs/medusa-plugin-matkahuolto
 ```
 
-Add the plugin and register its provider with the Fulfillment Module in `medusa-config.ts`:
+Add the plugin and register its provider with the Fulfillment Module in `medusa-config.ts`. Pass
+the same options object to both: the plugin's API routes and jobs read one copy, the fulfillment
+provider the other.
 
 ```ts
+const matkahuolto = {
+  customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+  environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+  // Optional: leave out to turn tracking off.
+  tracking: process.env.MATKAHUOLTO_TRACKING_USERNAME
+    ? {
+        username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+        password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+      }
+    : undefined,
+}
+
 module.exports = defineConfig({
   // ...
   plugins: [
     {
       resolve: "@froze-labs/medusa-plugin-matkahuolto",
-      options: {},
+      options: matkahuolto,
     },
   ],
   modules: [
@@ -49,7 +104,7 @@ module.exports = defineConfig({
           {
             resolve: "@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto",
             id: "matkahuolto",
-            options: {},
+            options: matkahuolto,
           },
         ],
       },
@@ -60,6 +115,19 @@ module.exports = defineConfig({
 
 Medusa stores the provider as `matkahuolto_matkahuolto` (`<identifier>_<id>`). Enable it for a
 stock location in the Medusa admin before creating shipping options with it.
+
+## Configuration
+
+| Option | Required | Description |
+| --- | --- | --- |
+| `customerNumber` | Yes | Your Matkahuolto customer number (string or number). |
+| `environment` | Yes | `"test"` or `"production"`: which Matkahuolto servers to use. There is no default, so live parcels are never booked by accident. Matkahuolto's pickup-point search has no test server and always uses production. |
+| `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
+| `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
+
+Medusa refuses to start if the options are invalid, with a message naming each problem, such as
+`Matkahuolto plugin: invalid options: environment: required`. Messages never include option
+values, so credentials do not end up in logs. Unknown options are rejected, so typos are caught.
 
 ## Local development
 
