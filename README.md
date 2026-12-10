@@ -13,7 +13,7 @@ track parcels yet. The tables below show what is available and what is coming.
 
 ## Features
 
-✅ Available · 🚧 In progress · ⏳ Planned, waiting for Matkahuolto's API documentation or
+✅ Available · 🚧 Next up · ⏳ Planned, waiting for Matkahuolto's API documentation or
 credentials · ❓ Not documented by Matkahuolto
 
 ### Shipping methods
@@ -75,12 +75,13 @@ const matkahuolto = {
   customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
   environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
   // Optional: leave out to turn tracking off.
-  tracking: process.env.MATKAHUOLTO_TRACKING_USERNAME
-    ? {
-        username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
-        password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
-      }
-    : undefined,
+  tracking:
+    process.env.MATKAHUOLTO_TRACKING_USERNAME || process.env.MATKAHUOLTO_TRACKING_PASSWORD
+      ? {
+          username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+          password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+        }
+      : undefined,
 }
 
 module.exports = defineConfig({
