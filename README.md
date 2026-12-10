@@ -59,30 +59,25 @@ yet.
 npm install @froze-labs/medusa-plugin-matkahuolto
 ```
 
-Add the plugin and register its provider with the Fulfillment Module in `medusa-config.ts`. Pass
-the same options object to both: the plugin's API routes and jobs read one copy, the fulfillment
-provider the other.
+Add the plugin and register its provider with the Fulfillment Module in `medusa-config.ts`. Give
+both the same options: the plugin's API routes and jobs read one copy, the fulfillment provider
+the other.
 
 ```ts
-const matkahuolto = {
-  customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
-  environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
-  // Optional: leave out to turn tracking off.
-  tracking:
-    process.env.MATKAHUOLTO_TRACKING_USERNAME || process.env.MATKAHUOLTO_TRACKING_PASSWORD
-      ? {
-          username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
-          password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
-        }
-      : undefined,
-}
-
 module.exports = defineConfig({
   // ...
   plugins: [
     {
       resolve: "@froze-labs/medusa-plugin-matkahuolto",
-      options: matkahuolto,
+      options: {
+        customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+        environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+        // Optional: remove if you don't use tracking.
+        tracking: {
+          username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+          password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+        },
+      },
     },
   ],
   modules: [
@@ -98,7 +93,15 @@ module.exports = defineConfig({
           {
             resolve: "@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto",
             id: "matkahuolto",
-            options: matkahuolto,
+            options: {
+              customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+              environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+              // Optional: remove if you don't use tracking.
+              tracking: {
+                username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+                password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+              },
+            },
           },
         ],
       },
