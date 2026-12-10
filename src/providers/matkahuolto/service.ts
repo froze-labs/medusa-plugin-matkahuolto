@@ -2,6 +2,7 @@ import {
   AbstractFulfillmentProviderService,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { parseMatkahuoltoOptions, type MatkahuoltoOptions } from "../../lib/options"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,
@@ -17,8 +18,7 @@ type InjectedDependencies = {
   logger?: Logger
 }
 
-// Real options (credentials, customer number, sender address, ...) are added in Phase 1.
-export type MatkahuoltoProviderOptions = Record<string, never>
+export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
 /**
  * Placeholder Matkahuolto fulfillment provider. It registers with Medusa but does not
@@ -28,11 +28,20 @@ export type MatkahuoltoProviderOptions = Record<string, never>
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = "matkahuolto"
 
+  /**
+   * Called by Medusa's provider loader at startup, before the provider is registered, so invalid
+   * options stop Medusa from starting instead of failing on first use.
+   */
+  static validateOptions(options: Record<string, unknown>): void {
+    parseMatkahuoltoOptions(options)
+  }
+
   protected readonly options_: MatkahuoltoProviderOptions
 
   constructor(_container: InjectedDependencies, options: MatkahuoltoProviderOptions) {
     super()
-    this.options_ = options
+    // Fails Medusa's startup with a readable message when the options are wrong.
+    this.options_ = parseMatkahuoltoOptions(options)
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
