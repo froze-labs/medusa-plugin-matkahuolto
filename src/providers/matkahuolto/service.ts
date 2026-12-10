@@ -28,6 +28,14 @@ export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = "matkahuolto"
 
+  /**
+   * Called by Medusa's provider loader at startup, before the provider is registered, so invalid
+   * options stop Medusa from starting instead of failing on first use.
+   */
+  static validateOptions(options: Record<string, unknown>): void {
+    parseMatkahuoltoOptions(options)
+  }
+
   protected readonly options_: MatkahuoltoProviderOptions
 
   constructor(_container: InjectedDependencies, options: MatkahuoltoProviderOptions) {

@@ -7,6 +7,12 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     { customerNumber: "1234567", environment: "test" }
   )
 
+  it("validates options before Medusa registers the provider", () => {
+    expect(() => MatkahuoltoFulfillmentProviderService.validateOptions({})).toThrow(
+      /Matkahuolto plugin: invalid options/
+    )
+  })
+
   it("refuses to start with invalid options", () => {
     expect(() => new MatkahuoltoFulfillmentProviderService({}, {} as any)).toThrow(
       /Matkahuolto plugin: invalid options/
