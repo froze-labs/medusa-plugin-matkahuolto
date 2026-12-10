@@ -5,12 +5,6 @@ Matkahuolto fulfillment plugin for [Medusa](https://medusajs.com) 2.
 > **Unofficial.** This plugin is not made, endorsed or supported by Matkahuolto. "Matkahuolto"
 > is used only to describe which carrier the plugin works with.
 
-## Status
-
-Under development, not ready for production. The plugin registers a Matkahuolto fulfillment
-provider and validates its configuration, but it cannot search pickup points, book shipments or
-track parcels yet. The tables below show what is available and what is coming.
-
 ## Features
 
 ✅ Available · 🚧 Next up · ⏳ Planned, waiting for Matkahuolto's API documentation or
