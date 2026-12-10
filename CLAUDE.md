@@ -25,14 +25,12 @@ This repository is public. Everything committed, including history, is published
 
 ## Git
 
-- Commit messages follow Conventional Commits (`feat:`, `fix(FRO-123):`, `chore:`, ...).
+- Commit messages follow Conventional Commits (`feat:`, `fix(provider):`, `chore:`, ...).
   - Commit messages are written in English.
-  - The ticket number must be included if the commit relates to a ticket on Linear.
 - Commits straight to `main` are rejected. Work on a feature branch and open a pull request.
 - Branch names: `<type>/<short-description>` in lowercase kebab-case, where `<type>` is a
-  Conventional Commits type (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`). Put the
-  Linear ticket first in the description when there is one: `feat/FRO-123-pickup-point-sync`,
-  `fix/FRO-130-label-pdf-size`, `docs/readme-options-table`.
+  Conventional Commits type (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`), e.g.
+  `feat/pickup-point-sync`, `fix/label-pdf-size`, `docs/readme-options-table`.
   - Never use tool-generated branch names such as `claude/...`.
 - Commits are authored under the developer's own git identity, never as an AI tool (set
   `user.name` / `user.email` before committing if the environment defaults to something else).
