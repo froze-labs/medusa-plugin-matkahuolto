@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Medusa ${{ matrix.medusa }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # "2.20" is the oldest supported release; "latest" is what package-lock.json pins.
+        medusa: ["2.20", "latest"]
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Lint and build with the pinned devDependencies, as `npm publish` does, so every leg
+      # tests the artifact that gets published.
+      - run: npm run lint
+      - run: npm run build
+
+      # Medusa 2.20 still uses React 18, Vite 7 and @medusajs/ui 4.2.
+      - name: Install Medusa 2.20 to run the built plugin against
+        if: matrix.medusa == '2.20'
+        run: >-
+          npm install --no-save
+          @medusajs/framework@~2.20.0 @medusajs/medusa@~2.20.0 @medusajs/cli@~2.20.0
+          @medusajs/test-utils@~2.20.0 @medusajs/admin-sdk@~2.20.0 @medusajs/icons@~2.20.0
+          @medusajs/eslint-plugin@~2.20.0 @medusajs/ui@~4.2.3
+          react@^18.3.1 react-dom@^18.3.1 @types/react@^18 @types/react-dom@^18 vite@^7.3.6
+
+      - run: npm run check:exports
+      - run: npm run test:unit
+      - run: npm run test:integration

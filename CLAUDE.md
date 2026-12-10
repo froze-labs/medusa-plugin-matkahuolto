@@ -1,13 +1,10 @@
 # medusa-plugin-matkahuolto
 
 Open-source Medusa (2.20+) fulfillment plugin for Matkahuolto: a Fulfillment Module Provider plus
-pickup-point store routes, admin UI, label storage, tracking jobs and returns. It is the reference
-implementation that the later Posti and PostNord plugins copy.
+pickup-point store routes, admin UI, label storage, tracking jobs and returns.
 
-Repository layout is described in `README.md`. Patterns shared with the Posti and PostNord plugins
-(layout, normalized types, option names) are described in `CONVENTIONS.md`; update it when a
-convention changes. The project is small, so there is no `docs/` directory: documentation goes in
-`README.md` and `CONVENTIONS.md`.
+Repository layout is described in `README.md`. The project is small, so there is no `docs/`
+directory: documentation goes in `README.md`.
 
 ## Public repository
 
