@@ -28,6 +28,10 @@ describe("parseMatkahuoltoOptions", () => {
     expect(parseMatkahuoltoOptions(options)).toEqual(options)
   })
 
+  it("accepts tracking set to undefined, as the README example does when it is not configured", () => {
+    expect(parseMatkahuoltoOptions({ ...valid, tracking: undefined }).tracking).toBeUndefined()
+  })
+
   it("rejects missing options as invalid data", () => {
     const error = parseError(undefined)
     expect(error).toBeInstanceOf(MedusaError)
