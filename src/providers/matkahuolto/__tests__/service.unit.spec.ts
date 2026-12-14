@@ -145,7 +145,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       },
     }
     const items = [{ line_item_id: "item_1", quantity: 2 }]
-    const data = { pickup_point_id: "8149", pickup_point: { id: "8149" } }
+    const data = { pickup_point_id: "8149", pickup_point: { id: "8149" }, matkahuolto_services: [] }
 
     function withShipments(shipments: { book?: jest.Mock; cancel?: jest.Mock }) {
       const provider = new MatkahuoltoFulfillmentProviderService({}, options as any)
@@ -181,7 +181,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
         data: {
           ...data,
           booked_with_matkahuolto: true,
-          matkahuolto: { shipment_number: "MH000000001FI", parcel_numbers: ["MH000000001FI"] },
+          matkahuolto: { shipment_number: "MH000000001FI", parcel_numbers: ["MH000000001FI"], additional_services: [] },
           matkahuolto_label_pdf: { file_name: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
         },
         labels: [{ tracking_number: "MH000000001FI", tracking_url: "", label_url: "" }],
@@ -205,6 +205,30 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       await expect(
         withShipments({ book }).createFulfillment({}, items, order as any, fulfillment as any)
       ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining("pickup point") })
+      expect(book).not.toHaveBeenCalled()
+    })
+
+    it("books the additional services saved on the order", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH1", parcelNumbers: ["MH1"], label: null })
+      const result = await withShipments({ book }).createFulfillment(
+        { ...data, matkahuolto_services: ["IR20"] },
+        items,
+        order as any,
+        fulfillment as any
+      )
+      expect(book.mock.calls[0][0].shipments[0].additionalServices).toEqual([{ additionalServiceCode: "IR20" }])
+      expect(result.data).toMatchObject({ matkahuolto: { additional_services: ["IR20"] } })
+    })
+
+    it("refuses to book when services are not worked out", async () => {
+      const book = jest.fn()
+      const { matkahuolto_services: _services, ...unworked } = data
+      await expect(
+        withShipments({ book }).createFulfillment(unworked, items, order as any, fulfillment as any)
+      ).rejects.toMatchObject({
+        type: MedusaError.Types.INVALID_DATA,
+        message: expect.stringContaining("Work out services"),
+      })
       expect(book).not.toHaveBeenCalled()
     })
 

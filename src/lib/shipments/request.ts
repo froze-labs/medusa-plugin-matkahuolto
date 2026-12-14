@@ -1,4 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import type { AdditionalServiceCode } from "../additional-services"
 import type { BookingOptions } from "../options"
 
 /** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */
@@ -23,6 +24,7 @@ export type ShipmentRequest = {
     parcelCount: number
     shipmentWeight: number
     parcels: { weight: number }[]
+    additionalServices?: { additionalServiceCode: AdditionalServiceCode }[]
     parties: {
       sender: Party
       receiver: Party
@@ -49,6 +51,7 @@ export function buildShipmentRequest(input: {
   receiver: Receiver
   reference: string
   weightKg: number
+  services: AdditionalServiceCode[]
 }): ShipmentRequest {
   const { booking, receiver } = input
   const sender = booking.sender
@@ -62,6 +65,9 @@ export function buildShipmentRequest(input: {
         parcelCount: 1,
         shipmentWeight: input.weightKg,
         parcels: [{ weight: input.weightKg }],
+        ...(input.services.length > 0
+          ? { additionalServices: input.services.map((code) => ({ additionalServiceCode: code })) }
+          : {}),
         parties: {
           sender: withoutEmpty({
             customerNumber: booking.customerNumber,
