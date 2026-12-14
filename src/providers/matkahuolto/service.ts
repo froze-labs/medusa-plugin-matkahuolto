@@ -8,6 +8,9 @@ import {
   PickupPointsUnavailableError,
   type PickupPointClient,
 } from "../../lib/pickup-points/client"
+import { getMatkahuoltoApi } from "../../lib/matkahuolto-api"
+import { ShipmentClient } from "../../lib/shipments/client"
+import { buildShipmentRequest, shipmentWeightKg } from "../../lib/shipments/request"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,
@@ -29,8 +32,8 @@ export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
 
 /**
  * Matkahuolto fulfillment provider. Offers a pickup-point parcel option, checks the customer's
- * pickup point against Matkahuolto at checkout and records fulfillments in Medusa. Shipments are
- * not booked with Matkahuolto yet: the merchant books them in Matkahuolto's own service.
+ * pickup point against Matkahuolto at checkout, and books and cancels shipments when the plugin's
+ * `booking` options are set.
  */
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = "matkahuolto"
@@ -45,12 +48,14 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
 
   protected readonly options_: MatkahuoltoProviderOptions
   protected pickupPoints_: Pick<PickupPointClient, "getById">
+  protected shipments_: Pick<ShipmentClient, "book" | "cancel">
 
   constructor({ logger }: InjectedDependencies, options: MatkahuoltoProviderOptions) {
     super()
     // Fails Medusa's startup with a readable message when the options are wrong.
     this.options_ = parseMatkahuoltoOptions(options)
     this.pickupPoints_ = getPickupPointClient(this.options_, logger)
+    this.shipments_ = new ShipmentClient({ api: getMatkahuoltoApi(this.options_), logger })
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
@@ -105,19 +110,84 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     return false
   }
 
-  // Records the fulfillment in Medusa only. The merchant books the shipment with Matkahuolto
-  // and adds its tracking number to the fulfillment.
+  /**
+   * With the plugin's `booking` options, books the shipment with Matkahuolto. The label PDF is
+   * returned in `data.matkahuolto_label_pdf`; the plugin's fulfillmentCreated hook moves it to the
+   * File Module. Without `booking`, records the fulfillment in Medusa only: the merchant books the
+   * shipment in Matkahuolto's own service.
+   */
   async createFulfillment(
     data: Record<string, unknown>,
-    _items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
-    _order: Partial<FulfillmentOrderDTO> | undefined,
-    _fulfillment: Partial<Omit<FulfillmentDTO, "provider_id" | "data" | "items">>
+    items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
+    order: Partial<FulfillmentOrderDTO> | undefined,
+    fulfillment: Partial<Omit<FulfillmentDTO, "provider_id" | "data" | "items">>
   ): Promise<CreateFulfillmentResult> {
-    return { data: { ...data, booked_with_matkahuolto: false }, labels: [] }
+    const booking = this.options_.booking
+    if (!booking) {
+      return { data: { ...data, booked_with_matkahuolto: false }, labels: [] }
+    }
+
+    const pickupPointId = typeof data.pickup_point_id === "string" ? data.pickup_point_id : ""
+    if (!pickupPointId) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "This order has no Matkahuolto pickup point, so the shipment can't be booked"
+      )
+    }
+
+    const weightKg = shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
+    const address = fulfillment.delivery_address ?? ({} as Partial<FulfillmentDTO["delivery_address"]>)
+    const customer = (order as { customer?: { email?: string | null } | null } | undefined)?.customer
+    const orderNumber = (order as { custom_display_id?: string | null } | undefined)?.custom_display_id ?? order?.display_id
+
+    const shipment = await this.shipments_.book(
+      buildShipmentRequest({
+        booking,
+        pickupPointId,
+        receiver: {
+          name:
+            [address.first_name, address.last_name].filter(Boolean).join(" ").trim() ||
+            address.company ||
+            "",
+          phone: address.phone ?? undefined,
+          email: order?.email ?? customer?.email ?? undefined,
+          address: {
+            street: [address.address_1, address.address_2].filter(Boolean).join(" "),
+            postalCode: address.postal_code ?? "",
+            city: address.city ?? "",
+            country: address.country_code ?? "FI",
+          },
+        },
+        reference: orderNumber === undefined || orderNumber === null ? "" : String(orderNumber),
+        weightKg,
+      })
+    )
+
+    return {
+      data: {
+        ...data,
+        booked_with_matkahuolto: true,
+        matkahuolto: {
+          shipment_number: shipment.shipmentNumber,
+          parcel_numbers: shipment.parcelNumbers,
+        },
+        ...(shipment.label
+          ? { matkahuolto_label_pdf: { file_name: shipment.label.fileName, base64: shipment.label.base64 } }
+          : {}),
+      },
+      labels: [{ tracking_number: shipment.shipmentNumber, tracking_url: "", label_url: "" }],
+    }
   }
 
-  // Nothing was booked with Matkahuolto, so there is nothing to cancel there.
-  async cancelFulfillment(_data: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /**
+   * Deletes a booked shipment with Matkahuolto. If Matkahuolto doesn't, the cancel fails and the
+   * fulfillment stays, so a parcel on its way is never shown as cancelled.
+   */
+  async cancelFulfillment(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const shipmentNumber = bookedShipmentNumber(data)
+    if (shipmentNumber) {
+      await this.shipments_.cancel(shipmentNumber)
+    }
     return {}
   }
 
@@ -145,6 +215,14 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
   ): Promise<void> {
     throw notImplemented("retrieveDocuments")
   }
+}
+
+/** The Matkahuolto shipment number stored on a fulfillment, if it was booked. */
+export function bookedShipmentNumber(data: Record<string, unknown> | null | undefined): string | undefined {
+  const booked = data?.matkahuolto
+  if (typeof booked !== "object" || booked === null) return undefined
+  const number = (booked as { shipment_number?: unknown }).shipment_number
+  return typeof number === "string" && number !== "" ? number : undefined
 }
 
 function notImplemented(method: string): MedusaError {

@@ -1,4 +1,4 @@
-import { pickupPointsFromOrder } from "../pickup-point"
+import { pickupPointsFromOrder, shipmentsFromOrder } from "../pickup-point"
 
 describe("pickupPointsFromOrder", () => {
   it("reads the pickup point stored on shipping methods", () => {
@@ -70,5 +70,27 @@ describe("pickupPointsFromOrder", () => {
     expect(point.type).toBe("Pickup point")
     expect(point.street).toBe("")
     expect(point.openingHours).toEqual([])
+  })
+})
+
+describe("shipmentsFromOrder", () => {
+  it("lists shipments booked with Matkahuolto, with or without a stored label", () => {
+    const order = {
+      fulfillments: [
+        { id: "ful_1", data: { matkahuolto: { shipment_number: "MH1", label_file_id: "private-1.pdf" } } },
+        { id: "ful_2", canceled_at: "2026-12-14T10:00:00Z", data: { matkahuolto: { shipment_number: "MH2" } } },
+        { id: "ful_3", data: { booked_with_matkahuolto: false } },
+        { id: "ful_4", data: null },
+      ],
+    }
+    expect(shipmentsFromOrder(order)).toEqual([
+      { fulfillmentId: "ful_1", shipmentNumber: "MH1", hasLabel: true, canceled: false },
+      { fulfillmentId: "ful_2", shipmentNumber: "MH2", hasLabel: false, canceled: true },
+    ])
+  })
+
+  it("handles orders without fulfillments", () => {
+    expect(shipmentsFromOrder({})).toEqual([])
+    expect(shipmentsFromOrder({ fulfillments: null })).toEqual([])
   })
 })

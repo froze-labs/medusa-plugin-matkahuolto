@@ -1,0 +1,174 @@
+import { MedusaError } from "@medusajs/framework/utils"
+import type { BookingOptions } from "../options"
+
+/** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */
+export const PICKUP_POINT_PARCEL_PRODUCT = "80"
+
+type Address = { streetAddress: string; postalCode: string; city: string; country: string }
+
+type Party = {
+  customerNumber?: string
+  name: string
+  phoneNumber?: string
+  email?: string
+  reference?: string
+  address: Address
+}
+
+export type ShipmentRequest = {
+  shipments: {
+    productCode: string
+    payerCode: "SENDER"
+    labelSize: BookingOptions["labelSize"]
+    parcelCount: number
+    shipmentWeight: number
+    parcels: { weight: number }[]
+    parties: {
+      sender: Party
+      receiver: Party
+      destinationServicePoint: { servicePointCode: string }
+    }
+  }[]
+}
+
+export type Receiver = {
+  name: string
+  phone?: string
+  email?: string
+  address: { street: string; postalCode: string; city: string; country: string }
+}
+
+/**
+ * A booking of one pickup-point parcel. Matkahuolto bills the sender, whose customer number goes
+ * on the sender: with payer code SENDER that is what Matkahuolto accepts. The pickup point is
+ * the id from Matkahuolto's pickup-point search.
+ */
+export function buildShipmentRequest(input: {
+  booking: BookingOptions
+  pickupPointId: string
+  receiver: Receiver
+  reference: string
+  weightKg: number
+}): ShipmentRequest {
+  const { booking, receiver } = input
+  const sender = booking.sender
+
+  return {
+    shipments: [
+      {
+        productCode: PICKUP_POINT_PARCEL_PRODUCT,
+        payerCode: "SENDER",
+        labelSize: booking.labelSize,
+        parcelCount: 1,
+        shipmentWeight: input.weightKg,
+        parcels: [{ weight: input.weightKg }],
+        parties: {
+          sender: withoutEmpty({
+            customerNumber: booking.customerNumber,
+            name: sender.name,
+            phoneNumber: sender.phone,
+            email: sender.email,
+            reference: input.reference,
+            address: {
+              streetAddress: sender.streetAddress,
+              postalCode: sender.postalCode,
+              city: sender.city,
+              country: sender.country,
+            },
+          }),
+          receiver: withoutEmpty({
+            name: receiver.name,
+            phoneNumber: receiver.phone,
+            email: receiver.email,
+            address: {
+              streetAddress: receiver.address.street,
+              postalCode: receiver.address.postalCode,
+              city: receiver.address.city,
+              country: receiver.address.country.toUpperCase(),
+            },
+          }),
+          destinationServicePoint: { servicePointCode: input.pickupPointId },
+        },
+      },
+    ],
+  }
+}
+
+function withoutEmpty<T extends Record<string, unknown>>(party: T): T {
+  return Object.fromEntries(
+    Object.entries(party).filter(([, value]) => value !== undefined && value !== "")
+  ) as T
+}
+
+type FulfillmentItem = {
+  line_item_id?: string | null
+  inventory_item_id?: string | null
+  quantity?: unknown
+}
+
+type OrderItem = {
+  id: string
+  title?: string | null
+  product_title?: string | null
+  variant?: {
+    weight?: number | null
+    inventory_items?: { required_quantity?: unknown; inventory?: { id?: string } | null }[] | null
+  } | null
+}
+
+/**
+ * The parcel's weight in kilograms: each fulfilled line item's variant weight times the quantity
+ * fulfilled. Refuses, naming the products, when a product has no weight, so a label never shows a
+ * wrong weight.
+ */
+export function shipmentWeightKg(
+  items: FulfillmentItem[],
+  order: { items?: OrderItem[] | null } | undefined,
+  weightUnit: BookingOptions["weightUnit"]
+): number {
+  const orderItems = new Map((order?.items ?? []).map((item) => [item.id, item]))
+  // Medusa splits an inventory kit into one fulfillment item per inventory item, with the
+  // quantity multiplied by that item's required quantity: count each line item once.
+  const quantities = new Map<string, number>()
+  for (const item of items) {
+    const lineItemId = item.line_item_id ?? ""
+    if (quantities.has(lineItemId)) continue
+    const kitPart = orderItems
+      .get(lineItemId)
+      ?.variant?.inventory_items?.find((part) => part.inventory?.id === item.inventory_item_id)
+    const perUnit = item.inventory_item_id && kitPart ? toNumber(kitPart.required_quantity) || 1 : 1
+    quantities.set(lineItemId, toNumber(item.quantity) / perUnit)
+  }
+
+  let total = 0
+  const missing: string[] = []
+  for (const [lineItemId, quantity] of quantities) {
+    const orderItem = orderItems.get(lineItemId)
+    const weight = orderItem?.variant?.weight
+    if (typeof weight !== "number" || !(weight > 0)) {
+      missing.push(orderItem?.product_title || orderItem?.title || lineItemId)
+      continue
+    }
+    total += weight * quantity
+  }
+
+  if (missing.length > 0) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `Matkahuolto needs the parcel's weight. Set a weight on these products: ${missing.join(", ")}`
+    )
+  }
+  const kg = weightUnit === "g" ? total / 1000 : total
+  // Grams are precise enough, and avoid floating-point noise such as 0.30000000000000004.
+  return Math.round(kg * 1000) / 1000
+}
+
+/** Medusa gives quantities as numbers, strings or BigNumber objects. */
+function toNumber(value: unknown): number {
+  if (typeof value === "number") return value
+  if (typeof value === "string") return Number(value)
+  if (value && typeof value === "object" && "numeric" in value) {
+    return Number((value as { numeric: unknown }).numeric)
+  }
+  return Number(value)
+}

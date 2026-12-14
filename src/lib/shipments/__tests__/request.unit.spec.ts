@@ -1,0 +1,144 @@
+import { MedusaError } from "@medusajs/framework/utils"
+import type { BookingOptions } from "../../options"
+import { buildShipmentRequest, shipmentWeightKg } from "../request"
+
+// Made-up shop and customer.
+const booking: BookingOptions = {
+  customerNumber: "1234567",
+  sender: {
+    name: "Testikauppa Oy",
+    streetAddress: "Testikatu 1",
+    postalCode: "00990",
+    city: "Esimerkkilä",
+    country: "FI",
+    phone: "0400000000",
+    email: "shop@example.com",
+  },
+  weightUnit: "g",
+  labelSize: "PDF_10x15",
+}
+
+describe("buildShipmentRequest", () => {
+  const receiver = {
+    name: "Teppo Testaaja",
+    phone: "0401111111",
+    email: "teppo@example.com",
+    address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "fi" },
+  }
+
+  it("builds a pickup-point parcel paid by the sender, as Matkahuolto accepts it", () => {
+    expect(
+      buildShipmentRequest({ booking, pickupPointId: "8149", receiver, reference: "1001", weightKg: 1.5 })
+    ).toEqual({
+      shipments: [
+        {
+          productCode: "80",
+          payerCode: "SENDER",
+          labelSize: "PDF_10x15",
+          parcelCount: 1,
+          shipmentWeight: 1.5,
+          parcels: [{ weight: 1.5 }],
+          parties: {
+            sender: {
+              customerNumber: "1234567",
+              name: "Testikauppa Oy",
+              phoneNumber: "0400000000",
+              email: "shop@example.com",
+              reference: "1001",
+              address: { streetAddress: "Testikatu 1", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+            },
+            receiver: {
+              name: "Teppo Testaaja",
+              phoneNumber: "0401111111",
+              email: "teppo@example.com",
+              address: { streetAddress: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+            },
+            destinationServicePoint: { servicePointCode: "8149" },
+          },
+        },
+      ],
+    })
+  })
+
+  it("leaves out contact details nobody gave", () => {
+    const request = buildShipmentRequest({
+      booking: { ...booking, sender: { ...booking.sender, phone: undefined, email: undefined }, labelSize: "PDF_A5" },
+      pickupPointId: "8149",
+      receiver: { name: "Teppo Testaaja", address: receiver.address },
+      reference: "1001",
+      weightKg: 0.25,
+    })
+    const [shipment] = request.shipments
+    expect(shipment.labelSize).toBe("PDF_A5")
+    expect(shipment.parties.sender).not.toHaveProperty("phoneNumber")
+    expect(shipment.parties.sender).not.toHaveProperty("email")
+    expect(shipment.parties.receiver).not.toHaveProperty("phoneNumber")
+    expect(shipment.parties.receiver).not.toHaveProperty("email")
+  })
+})
+
+describe("shipmentWeightKg", () => {
+  const order = {
+    items: [
+      { id: "item_1", title: "Paita", product_title: "Testipaita", variant: { weight: 250 } },
+      { id: "item_2", title: "Muki", product_title: "Testimuki", variant: { weight: 400 } },
+      {
+        id: "item_3",
+        title: "Lahjapakkaus",
+        product_title: "Testipakkaus",
+        variant: { weight: 1000, inventory_items: [{ required_quantity: 2, inventory: { id: "iitem_a" } }, { required_quantity: 1, inventory: { id: "iitem_b" } }] },
+      },
+      { id: "item_4", title: "Juliste", product_title: "Testijuliste", variant: { weight: null } },
+      { id: "item_5", title: "Kortti", product_title: "Testikortti", variant: { weight: 0 } },
+    ],
+  }
+
+  it("adds up variant weights times the quantity fulfilled, in kilograms", () => {
+    const items = [
+      { line_item_id: "item_1", quantity: 2 },
+      { line_item_id: "item_2", quantity: 1 },
+    ]
+    expect(shipmentWeightKg(items, order, "g")).toBe(0.9)
+    expect(shipmentWeightKg(items, order, "kg")).toBe(900)
+  })
+
+  it("counts an inventory kit once per line item, not once per inventory item", () => {
+    // Medusa splits a kit into one fulfillment item per inventory item, with the quantity
+    // multiplied by the inventory item's required quantity.
+    const items = [
+      { line_item_id: "item_3", inventory_item_id: "iitem_a", quantity: 6 },
+      { line_item_id: "item_3", inventory_item_id: "iitem_b", quantity: 3 },
+    ]
+    expect(shipmentWeightKg(items, order, "g")).toBe(3)
+  })
+
+  it("reads quantities Medusa gives as big numbers", () => {
+    const items = [{ line_item_id: "item_1", quantity: { numeric: 4 } as any }]
+    expect(shipmentWeightKg(items, order, "g")).toBe(1)
+  })
+
+  it("refuses products without a weight and names them", () => {
+    const items = [
+      { line_item_id: "item_1", quantity: 1 },
+      { line_item_id: "item_4", quantity: 1 },
+      { line_item_id: "item_5", quantity: 1 },
+    ]
+    let error: MedusaError | undefined
+    try {
+      shipmentWeightKg(items, order, "g")
+    } catch (e) {
+      error = e as MedusaError
+    }
+    expect(error).toBeInstanceOf(MedusaError)
+    expect(error?.type).toBe(MedusaError.Types.INVALID_DATA)
+    expect(error?.message).toContain("Testijuliste")
+    expect(error?.message).toContain("Testikortti")
+    expect(error?.message).not.toContain("Testipaita")
+  })
+
+  it("refuses items it can't find on the order", () => {
+    expect(() => shipmentWeightKg([{ line_item_id: "item_9", quantity: 1 }], order, "g")).toThrow(
+      /weight/
+    )
+  })
+})
