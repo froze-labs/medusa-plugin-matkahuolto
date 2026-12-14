@@ -42,16 +42,17 @@ yet.
 | Multi-parcel shipments | ⏳ |
 | Return shipments with a label or an activation code | ⏳ |
 | Additional services (fragile, large parcel, LQ, ...) | ⏳ |
-| Pickup-point opening hours | ❓ Not in Matkahuolto's pickup-point search |
-| Cancelling a booked shipment | ❓ |
+| Pickup-point opening hours | ⏳ |
+| Cancelling a booked shipment | ⏳ |
 | Shipping prices calculated by Matkahuolto | ❓ |
 
 ## Requirements
 
 - Medusa 2.20 or later
 - Node.js 20.19+ or 22.12+ (Medusa 2.23 itself needs Node 22.22+)
-- A Matkahuolto customer number. Ask Matkahuolto to enable it for the pickup-point search.
-- For tracking: a tracking username and password, which Matkahuolto creates on request.
+- A Matkahuolto API client ID and client secret.
+- For tracking: a tracking username and password, which Matkahuolto creates on request. They
+  are separate from the client ID and secret.
 
 ## Installation
 
@@ -70,7 +71,8 @@ module.exports = defineConfig({
     {
       resolve: "@froze-labs/medusa-plugin-matkahuolto",
       options: {
-        customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+        clientId: process.env.MATKAHUOLTO_CLIENT_ID,
+        clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
         environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
         // Optional: remove if you don't use tracking.
         tracking: {
@@ -94,7 +96,8 @@ module.exports = defineConfig({
             resolve: "@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto",
             id: "matkahuolto",
             options: {
-              customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+              clientId: process.env.MATKAHUOLTO_CLIENT_ID,
+              clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
               environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
               // Optional: remove if you don't use tracking.
               tracking: {
@@ -117,8 +120,9 @@ stock location in the Medusa admin before creating shipping options with it.
 
 | Option | Required | Description |
 | --- | --- | --- |
-| `customerNumber` | Yes | Your Matkahuolto customer number (string or number). |
-| `environment` | Yes | `"test"` or `"production"`: which Matkahuolto servers to use. There is no default, so live parcels are never booked by accident. Matkahuolto's pickup-point search has no test server and always uses production. |
+| `clientId` | Yes | Your Matkahuolto API client ID. |
+| `clientSecret` | Yes | Your Matkahuolto API client secret. |
+| `environment` | Yes | `"test"` or `"production"`: which Matkahuolto servers to use, the sandbox or the live API. There is no default, so live parcels are never booked by accident. |
 | `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
 | `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
 

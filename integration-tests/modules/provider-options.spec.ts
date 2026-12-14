@@ -16,7 +16,7 @@ function loadProvider(options: Record<string, unknown>) {
 
 describe("Matkahuolto provider options at startup", () => {
   it("makes Medusa's provider loader fail on invalid options, without leaking values", async () => {
-    const loading = loadProvider({ customerNumber: "SECRET999" })
+    const loading = loadProvider({ clientId: "fake-client-id", clientSecret: "SECRET999" })
 
     await expect(loading).rejects.toThrow("Matkahuolto plugin: invalid options: environment: required")
     await expect(loading).rejects.not.toThrow("SECRET999")
@@ -24,7 +24,7 @@ describe("Matkahuolto provider options at startup", () => {
 
   it("loads with valid options", async () => {
     await expect(
-      loadProvider({ customerNumber: "1234567", environment: "test" })
+      loadProvider({ clientId: "fake-client-id", clientSecret: "fake-client-secret", environment: "test" })
     ).resolves.not.toThrow()
   })
 })

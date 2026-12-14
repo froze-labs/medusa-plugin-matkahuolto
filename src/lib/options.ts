@@ -4,15 +4,10 @@ import { MedusaError } from "@medusajs/framework/utils"
 const nonEmpty = z.string().trim().min(1, "must not be empty")
 
 const optionsSchema = z.strictObject({
-  /** Matkahuolto customer number. Used for pickup-point search (and booking, later). */
-  customerNumber: z
-    .union([z.string(), z.number()])
-    .refine((value) => typeof value === "string" || (Number.isInteger(value) && value >= 0), {
-      message: "must be a non-negative whole number",
-      abort: true,
-    })
-    .transform((value) => String(value).trim())
-    .pipe(nonEmpty),
+  /** API client ID from Matkahuolto, exchanged with the secret for an access token. */
+  clientId: nonEmpty,
+  /** API client secret from Matkahuolto. Never logged or included in error messages. */
+  clientSecret: nonEmpty,
   /** Which Matkahuolto servers to use. Required, so nobody books live parcels by accident. */
   environment: z.enum(["test", "production"]),
   /** Credentials for the tracking service, created by Matkahuolto on request. */
@@ -50,7 +45,8 @@ export function parseMatkahuoltoOptions(input: unknown): MatkahuoltoOptions {
 // What each option must be, for messages about a value of the wrong type.
 const expectedTypes: Record<string, string> = {
   options: "an object",
-  customerNumber: "a string or number",
+  clientId: "a string",
+  clientSecret: "a string",
   environment: "a string",
   tracking: "an object",
   "tracking.username": "a string",
