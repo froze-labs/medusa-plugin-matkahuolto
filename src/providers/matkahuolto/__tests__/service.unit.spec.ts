@@ -4,7 +4,7 @@ import MatkahuoltoFulfillmentProviderService from "../service"
 describe("MatkahuoltoFulfillmentProviderService", () => {
   const service = new MatkahuoltoFulfillmentProviderService(
     {},
-    { customerNumber: "1234567", environment: "test" }
+    { clientId: "fake-client-id", clientSecret: "fake-client-secret", environment: "test" }
   )
 
   it("validates options before Medusa registers the provider", () => {
