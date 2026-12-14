@@ -299,7 +299,8 @@ checks, it gets only 20+.
 
 The services are worked out from the cart when the order is placed and saved on the order, so the
 booking adds exactly the services the order was placed with. Later changes to the settings don't
-affect orders already placed. The order page shows the order's services, and each shipment's
+affect orders already placed. When an order edit adds items, their products' services are added
+to the order's; services the order already has are never removed. The order page shows the order's services, and each shipment's
 booked services. An order whose services aren't saved, such as one placed before the plugin
 offered them, can't be booked: the order page shows **Work out services**, which works them out
 from the current settings.
@@ -342,9 +343,12 @@ Additional services:
 - An order's services are saved a moment after it is placed. A fulfillment created before that,
   or for an order whose services couldn't be saved, is refused until **Work out services** is used
   on the order page. That uses the settings at that moment, not when the order was placed.
-- Items added in an order edit after the order was placed don't change its saved services.
-- Every item in the order counts, even one shipped with another provider in an order that uses
-  several shipping profiles.
+- Services for items added in an order edit are added a moment after the edit is confirmed. A
+  fulfillment created in that moment, or after adding them failed (logged as an error), is booked
+  without them. Check the order page's services before fulfilling an edited order.
+- Services are worked out for the whole order: each parcel gets the services of all the order's
+  products, even ones shipped in another parcel or with another provider, plus its own shipping
+  option's.
 
 Checkout and pickup points:
 

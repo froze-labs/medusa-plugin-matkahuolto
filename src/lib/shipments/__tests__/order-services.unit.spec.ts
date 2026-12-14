@@ -62,6 +62,57 @@ describe("saveOrderServices", () => {
     expect(d.orders.updateOrderShippingMethods.mock.calls[0][0][0].data.matkahuolto_services).toEqual([])
   })
 
+  it("saves services on every Matkahuolto shipping method, each with its own option's", async () => {
+    const lockerOption = {
+      id: "so_3",
+      provider_id: "matkahuolto_matkahuolto",
+      data: { id: "pickup_point_parcel", matkahuolto_services: { SP1: true } },
+    }
+    const d = deps(
+      {
+        ...order,
+        items: [product({ IR18: true })],
+        shipping_methods: [
+          ...order.shipping_methods,
+          { id: "sm_3", shipping_option_id: "so_3", data: { pickup_point_id: "4001" } },
+        ],
+      },
+      [matkahuoltoOption, lockerOption]
+    )
+
+    await expect(saveOrderServices("order_1", d)).resolves.toEqual(["EK", "SP1", "IR18"])
+
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"] } },
+      { id: "sm_3", data: { pickup_point_id: "4001", matkahuolto_services: ["SP1", "IR18"] } },
+    ])
+  })
+
+  it("adds the services of items added later, never removing saved ones", async () => {
+    const d = deps({
+      ...order,
+      items: [product({ IR18: true })],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"] } }],
+    })
+
+    await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["SP1", "IR18"])
+
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["SP1", "IR18"] } },
+    ])
+  })
+
+  it("saves nothing when items added later need no new service", async () => {
+    const d = deps({
+      ...order,
+      items: [product({ IR18: true })],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["IR18"] } }],
+    })
+
+    await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["IR18"])
+    expect(d.orders.updateOrderShippingMethods).not.toHaveBeenCalled()
+  })
+
   it("keeps services already saved", async () => {
     const d = deps({
       ...order,

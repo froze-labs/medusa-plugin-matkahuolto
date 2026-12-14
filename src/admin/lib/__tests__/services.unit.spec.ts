@@ -1,4 +1,10 @@
-import { matkahuoltoOptionsOfLocation, orderServices, withServices } from "../services"
+import { matkahuoltoOptionsOfLocation, orderServices, servicesSetting, withServices } from "../services"
+
+describe("servicesSetting", () => {
+  it("sets every service to true or false, so saving replaces the whole setting", () => {
+    expect(servicesSetting(["EK", "IR20"])).toEqual({ EK: true, SP1: false, IR18: false, IR20: true })
+  })
+})
 
 describe("withServices", () => {
   it("keeps existing data and sets every service explicitly, as Medusa merges saved JSON", () => {
@@ -47,6 +53,12 @@ describe("orderServices", () => {
       ],
     }
     expect(orderServices(order)).toEqual(["EK", "IR18"])
+  })
+
+  it("joins the services of all Matkahuolto shipping methods, and is null if one has none", () => {
+    const worked = { data: { pickup_point_id: "8149", matkahuolto_services: ["EK"] } }
+    expect(orderServices({ shipping_methods: [worked, { data: { pickup_point_id: "4001", matkahuolto_services: ["SP1"] } }] })).toEqual(["EK", "SP1"])
+    expect(orderServices({ shipping_methods: [worked, { data: { pickup_point_id: "4001" } }] })).toBeNull()
   })
 
   it("is null when they haven't been worked out", () => {

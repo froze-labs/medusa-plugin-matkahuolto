@@ -29,13 +29,18 @@ type ShippingOption = { id: string; provider_id?: string | null; data?: Record<s
 const isMatkahuolto = (option: ShippingOption) => (option.provider_id ?? "").startsWith("matkahuolto_")
 
 /**
- * Works out the order's Matkahuolto additional services, from its Matkahuolto shipping option and
- * its products, and saves them on that shipping method's data. Services already saved are kept:
- * they are what the order was placed with. Null when the order has no Matkahuolto shipping method.
+ * Works out the order's Matkahuolto additional services and saves them on each Matkahuolto
+ * shipping method's data: that method's shipping option's services plus the order's products'.
+ * Services already saved are kept, as they are what the order was placed with; with
+ * `addNewItems`, the services of the order's current products are added to them, for items added
+ * after the order was placed. Saved services are never removed.
+ *
+ * Returns all the order's services, or null when it has no Matkahuolto shipping method.
  */
 export async function saveOrderServices(
   orderId: string,
-  deps: { query: GraphQuery; orders: OrderShippingMethods }
+  deps: { query: GraphQuery; orders: OrderShippingMethods },
+  { addNewItems = false }: { addNewItems?: boolean } = {}
 ): Promise<AdditionalServiceCode[] | null> {
   const { data: orders } = await deps.query.graph({
     entity: "order",
@@ -60,20 +65,34 @@ export async function saveOrderServices(
   const matkahuoltoOptions = new Map(
     (options as ShippingOption[]).filter(isMatkahuolto).map((option) => [option.id, option])
   )
-  const method = methods.find((m) => matkahuoltoOptions.has(m.shipping_option_id!))
-  if (!method) return null
+  const matkahuoltoMethods = methods.filter((m) => matkahuoltoOptions.has(m.shipping_option_id!))
+  if (matkahuoltoMethods.length === 0) return null
 
-  const saved = savedServices(method.data)
-  if (saved) return saved
-
-  const productServices = (order.items ?? []).map((item) =>
-    selectedServices(item?.variant?.product?.metadata?.[SERVICES_KEY])
+  const productServices = combineServices(
+    ...(order.items ?? []).map((item) => selectedServices(item?.variant?.product?.metadata?.[SERVICES_KEY]))
   )
-  const optionServices = selectedServices(matkahuoltoOptions.get(method.shipping_option_id!)?.data?.[SERVICES_KEY])
-  const services = combineServices(optionServices, ...productServices)
 
-  await deps.orders.updateOrderShippingMethods([
-    { id: method.id, data: { ...(method.data ?? {}), [SERVICES_KEY]: services } },
-  ])
-  return services
+  const updates: { id: string; data: Record<string, unknown> }[] = []
+  const all: AdditionalServiceCode[][] = []
+  for (const method of matkahuoltoMethods) {
+    const saved = savedServices(method.data)
+    let services: AdditionalServiceCode[]
+    if (saved && !addNewItems) {
+      services = saved
+    } else if (saved) {
+      services = combineServices(saved, productServices)
+    } else {
+      const option = matkahuoltoOptions.get(method.shipping_option_id!)
+      services = combineServices(selectedServices(option?.data?.[SERVICES_KEY]), productServices)
+    }
+    all.push(services)
+    if (!saved || services.join() !== saved.join()) {
+      updates.push({ id: method.id, data: { ...(method.data ?? {}), [SERVICES_KEY]: services } })
+    }
+  }
+
+  if (updates.length > 0) {
+    await deps.orders.updateOrderShippingMethods(updates)
+  }
+  return combineServices(...all)
 }

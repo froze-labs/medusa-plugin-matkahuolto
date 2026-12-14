@@ -1,21 +1,28 @@
 import {
   ADDITIONAL_SERVICES,
   type AdditionalServiceCode,
+  combineServices,
   savedServices,
   SERVICES_KEY,
 } from "../../lib/additional-services"
 
 type Data = Record<string, unknown>
 
+/** The setting saved for the ticked services: every service set to true or false. */
+export function servicesSetting(codes: AdditionalServiceCode[]): Record<AdditionalServiceCode, boolean> {
+  return Object.fromEntries(ADDITIONAL_SERVICES.map(({ code }) => [code, codes.includes(code)])) as Record<
+    AdditionalServiceCode,
+    boolean
+  >
+}
+
 /**
- * `data` (or `metadata`) with the services set as ticked. Every service gets an explicit true or
- * false, because Medusa merges saved JSON: a service left out would keep its old value.
+ * A shipping option's `data` with the services set as ticked. The rest of `data` is kept, as the
+ * provider needs its `id`. Medusa deep-merges `data` on update, so every service is set
+ * explicitly: one left out would keep its old value.
  */
 export function withServices(data: Data | null | undefined, codes: AdditionalServiceCode[]): Data {
-  return {
-    ...(data ?? {}),
-    [SERVICES_KEY]: Object.fromEntries(ADDITIONAL_SERVICES.map(({ code }) => [code, codes.includes(code)])),
-  }
+  return { ...(data ?? {}), [SERVICES_KEY]: servicesSetting(codes) }
 }
 
 type LocationLike = {
@@ -39,8 +46,13 @@ export function matkahuoltoOptionsOfLocation(location: LocationLike): LocationOp
     .map((option) => ({ id: option.id, name: option.name, data: option.data ?? {} }))
 }
 
-/** The services saved on the order's Matkahuolto shipping method, or null if not worked out. */
+/**
+ * The services saved on the order's Matkahuolto shipping methods, joined. Null if any of them
+ * hasn't been worked out, as that one's parcel can't be booked yet.
+ */
 export function orderServices(order: { shipping_methods?: { data?: Data | null }[] | null }): AdditionalServiceCode[] | null {
-  const method = (order.shipping_methods ?? []).find((m) => typeof m.data?.pickup_point_id === "string")
-  return method ? savedServices(method.data) : null
+  const methods = (order.shipping_methods ?? []).filter((m) => typeof m.data?.pickup_point_id === "string")
+  if (methods.length === 0) return null
+  const saved = methods.map((m) => savedServices(m.data))
+  return saved.every((list) => list !== null) ? combineServices(...(saved as AdditionalServiceCode[][])) : null
 }
