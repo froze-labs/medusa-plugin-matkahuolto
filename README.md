@@ -281,6 +281,36 @@ delete it, for example because the parcel is already on its way, the cancel is r
 fulfillment stays as it is. A shipment deleted in Matkahuolto's own service first can't be
 deleted again, so its fulfillment can't be cancelled in Medusa either.
 
+## Known limitations
+
+Booking and labels:
+
+- Only pickup-point parcels can be booked. The other shipping methods in [Features](#features)
+  are not supported yet.
+- Each fulfillment is booked as one parcel, weighing the sum of its items. Multi-parcel
+  shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
+- A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
+  be cancelled in Medusa. Cancel fulfillments in Medusa rather than in Matkahuolto's service.
+- Labels are stored only for fulfillments created from an order, as in the Medusa admin.
+- The plugin uses the handler slot of Medusa's `createOrderFulfillmentWorkflow`
+  `fulfillmentCreated` hook, so your project can't add its own handler to that hook.
+- With Medusa's default local File Module provider, labels are served publicly under `/static`.
+  Use a provider that keeps private files private, such as S3, in production.
+
+Checkout and pickup points:
+
+- Shipping prices are not calculated by the plugin: give the shipping option a flat rate.
+- Shipping methods added outside the storefront's cart flow, such as on draft orders, don't go
+  through the pickup-point check, so they have no pickup point and can't be booked.
+
+Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in production:
+
+- The `no_lockers` filter also returns parcel lockers. The plugin sends the filter as Matkahuolto
+  documents it.
+- Some pickup points are not printed on the label, though the shipment is booked to them.
+- An unknown pickup-point id is accepted in a booking without an error. The plugin checks the id
+  at checkout, so this only matters if the pickup point closes after the order.
+
 ## Local development
 
 ```bash
