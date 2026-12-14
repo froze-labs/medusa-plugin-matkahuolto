@@ -291,6 +291,10 @@ Booking and labels:
   shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
 - A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
   be cancelled in Medusa. Cancel fulfillments in Medusa rather than in Matkahuolto's service.
+- If Matkahuolto does not answer a booking, the fulfillment is not created, but the shipment may
+  still have been booked. Check Matkahuolto's service before trying again, so it isn't booked twice.
+- Matkahuolto returns the label only once, in its reply to the booking, and has no way to fetch it
+  again. If the stored file is lost, cancel the fulfillment and create a new one.
 - Labels are stored only for fulfillments created from an order, as in the Medusa admin.
 - The plugin uses the handler slot of Medusa's `createOrderFulfillmentWorkflow`
   `fulfillmentCreated` hook, so your project can't add its own handler to that hook.
@@ -299,7 +303,14 @@ Booking and labels:
 
 Checkout and pickup points:
 
-- Shipping prices are not calculated by the plugin: give the shipping option a flat rate.
+- Shipping prices are not calculated by the plugin: give the shipping option a flat rate. The
+  Medusa admin still offers the "Calculated" price type for the provider; don't choose it.
+- Medusa's store API does not return a shipping method's data on the cart, so the cart does not
+  show the saved pickup point. A storefront that shows the customer's choice at checkout has to
+  keep it itself, e.g. from the search result.
+- An address Matkahuolto can't find is recognised by the wording of Matkahuolto's error message,
+  because its API answers such searches with a server error. If Matkahuolto changes the wording,
+  those searches return `503` instead of an empty list.
 - Shipping methods added outside the storefront's cart flow, such as on draft orders, don't go
   through the pickup-point check, so they have no pickup point and can't be booked.
 
