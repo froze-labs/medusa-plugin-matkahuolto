@@ -77,15 +77,15 @@ describe("shipmentsFromOrder", () => {
   it("lists shipments booked with Matkahuolto, with or without a stored label", () => {
     const order = {
       fulfillments: [
-        { id: "ful_1", data: { matkahuolto: { shipment_number: "MH1", label_file_id: "private-1.pdf" } } },
+        { id: "ful_1", data: { matkahuolto: { shipment_number: "MH1", label_file_id: "private-1.pdf", additional_services: ["EK", 3] } } },
         { id: "ful_2", canceled_at: "2026-12-14T10:00:00Z", data: { matkahuolto: { shipment_number: "MH2" } } },
         { id: "ful_3", data: { booked_with_matkahuolto: false } },
         { id: "ful_4", data: null },
       ],
     }
     expect(shipmentsFromOrder(order)).toEqual([
-      { fulfillmentId: "ful_1", shipmentNumber: "MH1", hasLabel: true, canceled: false },
-      { fulfillmentId: "ful_2", shipmentNumber: "MH2", hasLabel: false, canceled: true },
+      { fulfillmentId: "ful_1", shipmentNumber: "MH1", hasLabel: true, canceled: false, services: ["EK"] },
+      { fulfillmentId: "ful_2", shipmentNumber: "MH2", hasLabel: false, canceled: true, services: [] },
     ])
   })
 

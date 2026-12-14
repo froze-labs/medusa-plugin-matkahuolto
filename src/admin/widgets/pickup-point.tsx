@@ -1,11 +1,11 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { AdminOrder, DetailWidgetProps } from "@medusajs/framework/types"
-import { Fragment } from "react"
+import { Fragment, useState } from "react"
 import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
+import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
+import { adminFetch } from "../lib/api"
 import { pickupPointsFromOrder, shipmentsFromOrder } from "../lib/pickup-point"
-
-// Set by Medusa's admin build: where the Medusa server is.
-declare const __BACKEND_URL__: string | undefined
+import { orderServices } from "../lib/services"
 
 /**
  * Opens a fulfillment's label. The tab is opened before the request, so browsers don't block it
@@ -14,20 +14,59 @@ declare const __BACKEND_URL__: string | undefined
 async function openLabel(fulfillmentId: string) {
   const tab = window.open("", "_blank")
   try {
-    const backend = typeof __BACKEND_URL__ === "string" ? __BACKEND_URL__.replace(/\/$/, "") : ""
-    const response = await fetch(`${backend}/admin/matkahuolto/fulfillments/${fulfillmentId}/label`, {
-      credentials: "include",
-    })
-    const body = await response.json().catch(() => ({}))
-    if (!response.ok || typeof body.url !== "string") {
-      throw new Error(body.message || "The label could not be loaded")
-    }
+    const body = await adminFetch(`/admin/matkahuolto/fulfillments/${fulfillmentId}/label`)
+    if (typeof body.url !== "string") throw new Error("The label could not be loaded")
     if (tab) tab.location.href = body.url
     else window.location.href = body.url
   } catch (error) {
     tab?.close()
     toast.error(error instanceof Error ? error.message : "The label could not be loaded")
   }
+}
+
+const labels = (codes: string[]) => (codes.length > 0 ? codes.map(serviceLabel).join(", ") : "None")
+
+/** The order's saved additional services, with a way to work them out when they're missing. */
+const OrderServices = ({ orderId, saved }: { orderId: string; saved: AdditionalServiceCode[] | null }) => {
+  const [services, setServices] = useState(saved)
+  const [working, setWorking] = useState(false)
+
+  const workOut = async () => {
+    setWorking(true)
+    try {
+      const body = await adminFetch<{ services: AdditionalServiceCode[] }>(
+        `/admin/matkahuolto/orders/${orderId}/services`,
+        { method: "POST" }
+      )
+      setServices(body.services)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The services could not be worked out")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <div className="px-6 py-4">
+      <Text size="small" weight="plus" leading="compact">
+        Additional services
+      </Text>
+      {services ? (
+        <Text size="small" leading="compact" className="text-ui-fg-subtle">
+          {labels(services)}
+        </Text>
+      ) : (
+        <div className="flex items-center justify-between gap-x-2">
+          <Text size="small" leading="compact" className="text-ui-fg-subtle">
+            Not worked out yet
+          </Text>
+          <Button size="small" variant="secondary" onClick={workOut} isLoading={working}>
+            Work out services
+          </Button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
@@ -74,6 +113,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
         </div>
       ))}
+      {points.length > 0 && <OrderServices orderId={order.id} saved={orderServices(order)} />}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">
@@ -81,14 +121,21 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
           {shipments.map((shipment) => (
             <div key={shipment.fulfillmentId} className="flex items-center justify-between gap-x-2 py-1">
-              <Text
-                size="small"
-                leading="compact"
-                className={shipment.canceled ? "text-ui-fg-muted line-through" : "text-ui-fg-subtle"}
-              >
-                {shipment.shipmentNumber}
-                {shipment.canceled ? " (cancelled)" : ""}
-              </Text>
+              <div>
+                <Text
+                  size="small"
+                  leading="compact"
+                  className={shipment.canceled ? "text-ui-fg-muted line-through" : "text-ui-fg-subtle"}
+                >
+                  {shipment.shipmentNumber}
+                  {shipment.canceled ? " (cancelled)" : ""}
+                </Text>
+                {shipment.services.length > 0 && (
+                  <Text size="xsmall" leading="compact" className="text-ui-fg-muted">
+                    {labels(shipment.services)}
+                  </Text>
+                )}
+              </div>
               {shipment.hasLabel && !shipment.canceled && (
                 <Button size="small" variant="secondary" onClick={() => openLabel(shipment.fulfillmentId)}>
                   Download label
