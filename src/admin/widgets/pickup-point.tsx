@@ -1,5 +1,6 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { AdminOrder, DetailWidgetProps } from "@medusajs/framework/types"
+import { Fragment } from "react"
 import { Container, Heading, Text } from "@medusajs/ui"
 import { pickupPointsFromOrder } from "../lib/pickup-point"
 
@@ -26,6 +27,20 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
             <Text size="small" leading="compact" className="text-ui-fg-subtle">
               {[point.postalCode, point.city].filter(Boolean).join(" ")}
             </Text>
+          )}
+          {point.openingHours.length > 0 && (
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3">
+              {point.openingHours.map(({ day, hours }) => (
+                <Fragment key={day}>
+                  <Text asChild size="small" leading="compact" className="text-ui-fg-subtle">
+                    <dt>{day}</dt>
+                  </Text>
+                  <Text asChild size="small" leading="compact" className="text-ui-fg-subtle">
+                    <dd>{hours}</dd>
+                  </Text>
+                </Fragment>
+              ))}
+            </dl>
           )}
           <Text size="xsmall" leading="compact" className="text-ui-fg-muted mt-2">
             {point.type} · ID {point.id}

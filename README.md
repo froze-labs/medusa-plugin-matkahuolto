@@ -43,7 +43,7 @@ shipment in Matkahuolto's own service (see [Usage](#usage)).
 | Multi-parcel shipments | ⏳ |
 | Return shipments with a label or an activation code | ⏳ |
 | Additional services (fragile, large parcel, LQ, ...) | ⏳ |
-| Pickup-point opening hours | ⏳ |
+| Pickup-point opening hours | ✅ |
 | Cancelling a booked shipment | ⏳ |
 | Shipping prices calculated by Matkahuolto | ❓ |
 
@@ -165,14 +165,19 @@ The response lists the nearest pickup points first:
       "type": "parcel_point",
       "address": { "street": "EXAMPLE STREET 1", "postal_code": "00100", "city": "HELSINKI", "country_code": "FI" },
       "coordinates": { "latitude": 60.17, "longitude": 24.94 },
-      "distance_km": 0.4
+      "distance_km": 0.4,
+      "opening_hours": [
+        { "day": "monday", "opens": "07:00", "closes": "21:00" },
+        { "day": "saturday", "opens": "09:00", "closes": "18:00" }
+      ]
     }
   ]
 }
 ```
 
-`type` is one of `terminal`, `parcel_point`, `parcel_locker`, `abroad` or `other`. An address
-Matkahuolto can't find returns an empty list. If Matkahuolto's search does not answer, the route
+`type` is `parcel_point`, `parcel_locker` or `other`. `opening_hours` lists the days the pickup
+point is open, with local times; days not listed are closed. It is `null` when Matkahuolto gives no
+opening hours. An address Matkahuolto can't find returns an empty list. If Matkahuolto's search does not answer, the route
 returns `503` with a message you can show to customers. Results are cached for an hour.
 
 ### Storefront: save the customer's choice
@@ -187,8 +192,8 @@ Content-Type: application/json
 { "option_id": "so_...", "data": { "pickup_point_id": "9001" } }
 ```
 
-The plugin checks the id with Matkahuolto and saves the pickup point's name and address on the
-shipping method; other keys in `data` are dropped. An unknown id is rejected with `400`; if
+The plugin checks the id with Matkahuolto and saves the pickup point's name, address and opening
+hours on the shipping method; other keys in `data` are dropped. An unknown id is rejected with `400`; if
 Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
 to try again. The admin shows the pickup point on the order page.
 
@@ -245,11 +250,11 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, and the client for Matkahuolto's pickup-point search |
+| `src/lib` | Options, the Matkahuolto API client (access tokens) and the pickup-point search |
 | `src/api` | Store API routes: pickup-point search |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows exported by the plugin |
-| `src/admin` | Admin widgets: the order's pickup point |
+| `src/admin` | Admin widgets: the order's pickup point and its opening hours |
 | `src/modules`, `src/links`, `src/subscribers` | Data models, module links, event subscribers |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 

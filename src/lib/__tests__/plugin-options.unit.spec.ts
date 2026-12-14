@@ -12,10 +12,17 @@ describe("getPluginOptions", () => {
     const options = getPluginOptions(
       container([
         "some-other-plugin",
-        { resolve: PLUGIN_NAME, options: { customerNumber: 1234567, environment: "test" } },
+        {
+          resolve: PLUGIN_NAME,
+          options: { clientId: "fake-client-id", clientSecret: "fake-client-secret", environment: "test" },
+        },
       ])
     )
-    expect(options).toEqual({ customerNumber: "1234567", environment: "test" })
+    expect(options).toEqual({
+      clientId: "fake-client-id",
+      clientSecret: "fake-client-secret",
+      environment: "test",
+    })
   })
 
   it("explains when the plugin is not registered with options", () => {

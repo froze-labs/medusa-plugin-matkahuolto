@@ -13,6 +13,10 @@ describe("pickupPointsFromOrder", () => {
               name: "TESTIPISTE",
               type: "parcel_locker",
               address: { street: "KOEKATU 1", postal_code: "00990", city: "ESIMERKKILÄ", country_code: "FI" },
+              opening_hours: [
+                { day: "monday", opens: "07:00", closes: "17:00" },
+                { day: "saturday", opens: "09:00", closes: "14:00" },
+              ],
             },
           },
         },
@@ -27,8 +31,28 @@ describe("pickupPointsFromOrder", () => {
         street: "KOEKATU 1",
         postalCode: "00990",
         city: "ESIMERKKILÄ",
+        openingHours: [
+          { day: "Mon", hours: "07:00–17:00" },
+          { day: "Sat", hours: "09:00–14:00" },
+        ],
       },
     ])
+  })
+
+  it("leaves out opening hours that are missing or malformed", () => {
+    const [point] = pickupPointsFromOrder({
+      shipping_methods: [
+        {
+          data: {
+            pickup_point: {
+              id: "1",
+              opening_hours: [{ day: "funday", opens: "07:00", closes: "17:00" }, { day: "monday" }, "x"],
+            },
+          },
+        },
+      ],
+    })
+    expect(point.openingHours).toEqual([])
   })
 
   it("ignores orders without pickup points or with malformed data", () => {
@@ -45,5 +69,6 @@ describe("pickupPointsFromOrder", () => {
     })
     expect(point.type).toBe("Pickup point")
     expect(point.street).toBe("")
+    expect(point.openingHours).toEqual([])
   })
 })

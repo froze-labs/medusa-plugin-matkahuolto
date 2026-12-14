@@ -1,15 +1,26 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import type { Logger } from "@medusajs/framework/types"
-import type { PickupPoint, PickupPointSearch } from "./types"
-import { buildSearchRequest, parseSearchResponse, type SearchResponse } from "./xml"
+import {
+  getMatkahuoltoApi,
+  MatkahuoltoRequestError,
+  type ApiResponse,
+  type MatkahuoltoApiClient,
+} from "../matkahuolto-api"
+import type { MatkahuoltoOptions } from "../options"
+import { parsePickupPoints } from "./parse"
+import type { PickupPoint, PickupPointFilter, PickupPointSearch } from "./types"
 
-// Matkahuolto's pickup-point search has no test server: every environment uses production.
-const SEARCH_URL = "https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices"
+// How each filter is sent to Matkahuolto.
+const filters: Record<PickupPointFilter, { officeType?: string; additionalFeatures?: string[] }> = {
+  all: {},
+  lockers: { officeType: "parcel-locker" },
+  no_lockers: { officeType: "parcel-point" },
+  no_outdoor_lockers: { additionalFeatures: ["outdoors-excluded"] },
+}
 
-const ERROR_LOGIN_FAILED = 1001
-const ERROR_POSTAL_CODE_OR_CITY_MISSING = 1002
-const ERROR_ADDRESS_NOT_FOUND = 1003
-const ERROR_OFFICES_NOT_FOUND = 1004
+// For an unknown postal code or address Matkahuolto answers HTTP 500 with a malformed body that
+// contains one of these messages. Matched on the text, as nothing else tells the cases apart.
+const UNKNOWN_ADDRESS = /Tuntematon postinumero|Osoitetta ei löytynyt/i
 
 const MAX_CACHE_ENTRIES = 500
 
@@ -21,100 +32,116 @@ export class PickupPointsUnavailableError extends Error {
   }
 }
 
+type Log = Pick<Logger, "error" | "warn">
+
 export type PickupPointClientOptions = {
-  customerNumber: string
-  logger?: Pick<Logger, "error">
-  fetch?: typeof fetch
-  timeoutMs?: number
+  api: Pick<MatkahuoltoApiClient, "get">
+  logger?: Log
   cacheTtlMs?: number
 }
 
 export class PickupPointClient {
-  private readonly customerNumber: string
-  private readonly logger?: Pick<Logger, "error">
-  private readonly fetch: typeof fetch
-  private readonly timeoutMs: number
+  private readonly api: Pick<MatkahuoltoApiClient, "get">
+  private readonly logger?: Log
   private readonly cacheTtlMs: number
   private readonly cache = new Map<string, { expires: number; points: PickupPoint[] }>()
 
   constructor(options: PickupPointClientOptions) {
-    this.customerNumber = options.customerNumber
+    this.api = options.api
     this.logger = options.logger
-    this.fetch = options.fetch ?? globalThis.fetch
-    this.timeoutMs = options.timeoutMs ?? 5_000
     this.cacheTtlMs = options.cacheTtlMs ?? 60 * 60 * 1_000
   }
 
   /** Nearest pickup points for an address, nearest first. Empty when nothing is found. */
   async search(search: PickupPointSearch): Promise<PickupPoint[]> {
-    return this.request(search)
-  }
-
-  /** One pickup point by its Matkahuolto id, or null if Matkahuolto does not know it. */
-  async getById(id: string): Promise<PickupPoint | null> {
-    const points = await this.request({ id })
-    return points.find((point) => point.id === id) ?? null
-  }
-
-  private async request(request: PickupPointSearch | { id: string }): Promise<PickupPoint[]> {
-    const key = cacheKey(request)
+    const key = cacheKey(search)
     const cached = this.cache.get(key)
     if (cached && cached.expires > Date.now()) {
       return cached.points
     }
 
-    const response = await this.send(buildSearchRequest(this.customerNumber, request))
-    const points = this.handle(response)
+    const filter = filters[search.filter ?? "all"]
+    const response = await this.get("/nearby-pickup-points", {
+      streetName: search.streetAddress,
+      postalCode: search.postalCode,
+      city: search.city,
+      country: search.countryCode,
+      officeType: filter.officeType,
+      additionalFeatures: filter.additionalFeatures,
+      maxResults: search.limit,
+      includeOpeningHours: true,
+    })
+
+    let points: PickupPoint[]
+    if (response.status === 200) {
+      points = this.read(response, true)
+    } else if (response.status >= 500 && UNKNOWN_ADDRESS.test(response.body)) {
+      points = []
+    } else if (response.status === 400) {
+      // Matkahuolto's details can repeat the customer's address, so only the status is logged.
+      this.logger?.warn(`Matkahuolto rejected a pickup-point search: ${describe(response)}`)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Matkahuolto could not search pickup points with this address"
+      )
+    } else {
+      throw this.unavailable(response)
+    }
+
     this.remember(key, points)
     return points
   }
 
-  private async send(xml: string): Promise<SearchResponse> {
-    let text: string
+  /** One pickup point by its Matkahuolto id, or null if Matkahuolto does not know it. */
+  async getById(id: string): Promise<PickupPoint | null> {
+    // Matkahuolto's ids are numbers; anything else can't exist and must not reach the URL path.
+    if (!/^\d{1,12}$/.test(id)) {
+      return null
+    }
+
+    const response = await this.get(`/pickup-points/${id}`)
+    if (response.status === 404 || response.status === 400) {
+      return null
+    }
+    if (response.status !== 200) {
+      throw this.unavailable(response)
+    }
+    return this.read(response, false).find((point) => point.id === id) ?? null
+  }
+
+  private async get(...args: Parameters<MatkahuoltoApiClient["get"]>): Promise<ApiResponse> {
     try {
-      const response = await this.fetch(SEARCH_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/xml" },
-        body: Buffer.from(xml, "latin1"),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      })
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-      text = decode(await response.arrayBuffer(), response.headers.get("content-type"))
-      return parseSearchResponse(text)
+      return await this.api.get(...args)
     } catch (error) {
-      this.logger?.error(
-        `Matkahuolto pickup-point search failed: ${error instanceof Error ? error.message : String(error)}`
-      )
+      const reason =
+        error instanceof MatkahuoltoRequestError ? error.message : "Matkahuolto request failed"
+      this.logger?.error(`Matkahuolto pickup-point search failed: ${reason}`)
       throw new PickupPointsUnavailableError()
     }
   }
 
-  private handle(response: SearchResponse): PickupPoint[] {
-    if ("points" in response) {
-      return response.points
+  private read(response: ApiResponse, expectList: boolean): PickupPoint[] {
+    let reply: unknown
+    try {
+      reply = JSON.parse(response.body)
+    } catch {
+      reply = undefined
     }
+    const valid = expectList ? Array.isArray(reply) : typeof reply === "object" && reply !== null
+    if (!valid) {
+      this.logger?.error("Matkahuolto pickup-point search returned an unexpected reply")
+      throw new PickupPointsUnavailableError()
+    }
+    return parsePickupPoints(reply)
+  }
 
-    switch (response.errorCode) {
-      case ERROR_ADDRESS_NOT_FOUND:
-      case ERROR_OFFICES_NOT_FOUND:
-        return []
-      case ERROR_POSTAL_CODE_OR_CITY_MISSING:
-        throw new MedusaError(
-          MedusaError.Types.INVALID_DATA,
-          "Matkahuolto pickup-point search needs a postal code or a city"
-        )
-      case ERROR_LOGIN_FAILED:
-        this.logger?.error(
-          "Matkahuolto pickup-point search refused the login: check the plugin's customerNumber " +
-            "option and that Matkahuolto has enabled it for the pickup-point search"
-        )
-        throw new PickupPointsUnavailableError()
-      default:
-        this.logger?.error(`Matkahuolto pickup-point search returned error ${response.errorCode}`)
-        throw new PickupPointsUnavailableError()
-    }
+  private unavailable(response: ApiResponse): PickupPointsUnavailableError {
+    const hint =
+      response.status === 401 || response.status === 403
+        ? ": Matkahuolto refused the access token; check that the client ID may use pickup points"
+        : ""
+    this.logger?.error(`Matkahuolto pickup-point search failed: ${describe(response)}${hint}`)
+    return new PickupPointsUnavailableError()
   }
 
   private remember(key: string, points: PickupPoint[]): void {
@@ -126,36 +153,40 @@ export class PickupPointClient {
   }
 }
 
+/** The HTTP status and, when Matkahuolto gives one, its correlation id for support requests. */
+function describe(response: ApiResponse): string {
+  let correlationId: unknown
+  try {
+    correlationId = JSON.parse(response.body)?.error?.correlationId
+  } catch {
+    // Not JSON.
+  }
+  return typeof correlationId === "string" && correlationId !== ""
+    ? `HTTP ${response.status} (correlation id ${correlationId})`
+    : `HTTP ${response.status}`
+}
+
 // Same search, same key: ignores letter case and surrounding spaces.
-function cacheKey(request: PickupPointSearch | { id: string }): string {
-  const entries = Object.entries(request)
+function cacheKey(search: PickupPointSearch): string {
+  const entries = Object.entries(search)
     .filter(([, value]) => value !== undefined)
     .map(([name, value]) => [name, typeof value === "string" ? value.trim().toUpperCase() : value])
     .sort(([a], [b]) => String(a).localeCompare(String(b)))
   return JSON.stringify(entries)
 }
 
-/**
- * Decodes Matkahuolto's reply using the charset it declares, in the Content-Type header or the
- * XML declaration. Without one, reads it as UTF-8 if valid and otherwise as ISO-8859-1.
- */
-function decode(body: ArrayBuffer, contentType: string | null): string {
-  const bytes = new Uint8Array(body)
-  const head = Buffer.from(bytes.subarray(0, 200)).toString("latin1")
-  const declared =
-    /charset\s*=\s*"?([\w-]+)/i.exec(contentType ?? "")?.[1] ??
-    /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w-]+)["']/i.exec(head)?.[1]
+const shared = new Map<object, PickupPointClient>()
 
-  if (declared) {
-    try {
-      return new TextDecoder(declared).decode(bytes)
-    } catch {
-      // Unknown charset name: fall through to detection.
-    }
+/**
+ * The pickup-point client for the plugin's options. One per API client, so the provider and the
+ * store route share the access token and the search cache.
+ */
+export function getPickupPointClient(options: MatkahuoltoOptions, logger?: Log): PickupPointClient {
+  const api = getMatkahuoltoApi(options)
+  let client = shared.get(api)
+  if (!client) {
+    client = new PickupPointClient({ api, logger })
+    shared.set(api, client)
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-  } catch {
-    return new TextDecoder("iso-8859-1").decode(bytes)
-  }
+  return client
 }

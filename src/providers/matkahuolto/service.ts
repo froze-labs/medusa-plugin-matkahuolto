@@ -3,7 +3,11 @@ import {
   MedusaError,
 } from "@medusajs/framework/utils"
 import { parseMatkahuoltoOptions, type MatkahuoltoOptions } from "../../lib/options"
-import { PickupPointClient, PickupPointsUnavailableError } from "../../lib/pickup-points/client"
+import {
+  getPickupPointClient,
+  PickupPointsUnavailableError,
+  type PickupPointClient,
+} from "../../lib/pickup-points/client"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,
@@ -46,10 +50,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     super()
     // Fails Medusa's startup with a readable message when the options are wrong.
     this.options_ = parseMatkahuoltoOptions(options)
-    this.pickupPoints_ = new PickupPointClient({
-      customerNumber: this.options_.customerNumber,
-      logger,
-    })
+    this.pickupPoints_ = getPickupPointClient(this.options_, logger)
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {

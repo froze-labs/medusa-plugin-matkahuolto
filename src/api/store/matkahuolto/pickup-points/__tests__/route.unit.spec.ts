@@ -10,6 +10,7 @@ const point: PickupPoint = {
   address: { street: "KOEKATU 1", postal_code: "00990", city: "ESIMERKKILÄ", country_code: "FI" },
   coordinates: null,
   distance_km: 0,
+  opening_hours: null,
 }
 
 function setup(options: { carts?: unknown[]; search?: jest.Mock } = {}) {

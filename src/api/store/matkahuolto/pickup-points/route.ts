@@ -2,7 +2,11 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { getPluginOptions } from "../../../../lib/plugin-options"
-import { PickupPointClient, PickupPointsUnavailableError } from "../../../../lib/pickup-points/client"
+import {
+  getPickupPointClient,
+  PickupPointsUnavailableError,
+  type PickupPointClient,
+} from "../../../../lib/pickup-points/client"
 
 const querySchema = z
   .object({
@@ -100,20 +104,11 @@ export function createGetPickupPointsHandler(getClient: (req: MedusaRequest) => 
   }
 }
 
-let cached: { key: string; client: PickupPointClient } | undefined
-
 function getClient(req: MedusaRequest): Client {
-  const { customerNumber } = getPluginOptions(req.scope)
-  if (cached?.key !== customerNumber) {
-    cached = {
-      key: customerNumber,
-      client: new PickupPointClient({
-        customerNumber,
-        logger: req.scope.resolve(ContainerRegistrationKeys.LOGGER),
-      }),
-    }
-  }
-  return cached.client
+  return getPickupPointClient(
+    getPluginOptions(req.scope),
+    req.scope.resolve(ContainerRegistrationKeys.LOGGER)
+  )
 }
 
 export const GET = createGetPickupPointsHandler(getClient)

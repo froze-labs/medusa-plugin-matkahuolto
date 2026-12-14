@@ -5,16 +5,27 @@ export type OrderPickupPoint = {
   street: string
   postalCode: string
   city: string
+  /** Opening hours by day, in week order. Empty when Matkahuolto gave none. */
+  openingHours: { day: string; hours: string }[]
 }
 
 type ShippingMethodLike = { data?: Record<string, unknown> | null }
 
 const TYPE_LABELS: Record<string, string> = {
-  terminal: "Matkahuolto terminal",
   parcel_point: "Parcel point",
   parcel_locker: "Parcel locker",
-  abroad: "Pickup point abroad",
 }
+
+const DAYS: Record<string, string> = {
+  monday: "Mon",
+  tuesday: "Tue",
+  wednesday: "Wed",
+  thursday: "Thu",
+  friday: "Fri",
+  saturday: "Sat",
+  sunday: "Sun",
+}
+const DAY_ORDER = Object.keys(DAYS)
 
 /** Pickup points the provider stored on the order's shipping methods at checkout. */
 export function pickupPointsFromOrder(order: {
@@ -32,9 +43,22 @@ export function pickupPointsFromOrder(order: {
       street: text(address.street),
       postalCode: text(address.postal_code),
       city: text(address.city),
+      openingHours: openingHours(point.opening_hours),
     })
   }
   return points
+}
+
+function openingHours(value: unknown): OrderPickupPoint["openingHours"] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(isRecord)
+    .filter((entry) => DAYS[text(entry.day)] && text(entry.opens) && text(entry.closes))
+    .sort((a, b) => DAY_ORDER.indexOf(text(a.day)) - DAY_ORDER.indexOf(text(b.day)))
+    .map((entry) => ({
+      day: DAYS[text(entry.day)],
+      hours: `${text(entry.opens)}–${text(entry.closes)}`,
+    }))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

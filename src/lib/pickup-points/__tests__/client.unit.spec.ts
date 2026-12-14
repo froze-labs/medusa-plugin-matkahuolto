@@ -1,165 +1,200 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { MatkahuoltoRequestError, type ApiResponse } from "../../matkahuolto-api"
 import { PickupPointClient, PickupPointsUnavailableError } from "../client"
 
-const office = (id: string) =>
-  `<Office><Id>${id}</Id><Type>MHN</Type><Name>TESTIPISTE ${id}</Name><PostalCode>00990</PostalCode><City>ESIMERKKILÄ</City><Country>FI</Country></Office>`
-const reply = (...ids: string[]) => `<MHSearchOfficesReply>${ids.map(office).join("")}</MHSearchOfficesReply>`
-const errorReply = (code: number) =>
-  `<MHSearchOfficesReply><ErrorNbr>${code}</ErrorNbr><ErrorMsg>virhe</ErrorMsg></MHSearchOfficesReply>`
+// Shaped like Matkahuolto's v5 replies, with made-up places.
+const office = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name: `TESTIPISTE ${id}`,
+  address: { streetName: "Koekatu 1", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+  coordinates: { latitudeN: 60.1, longitudeE: 24.9 },
+  types: { requestedType: "parcel-point" },
+  additionalFeatures: ["drop-off"],
+  distance: 0.6,
+  ...extra,
+})
 
-function fakeFetch(body: string | (() => Promise<Response>), status = 200) {
-  return jest.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-    typeof body === "function" ? body() : new Response(body, { status })
-  )
-}
+const json = (body: unknown, status = 200): ApiResponse => ({ status, body: JSON.stringify(body) })
+
+// Matkahuolto's reply for an unknown postal code: HTTP 500 and not valid JSON.
+const unknownAddress = (text: string): ApiResponse => ({
+  status: 500,
+  body: `{\n  "error": {\n    "statusCode": 400,\n    "message": Error in noutopistehaku response: ${text},\n    "details": ""\n  }\n}`,
+})
 
 const logger = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() }
 
-function client(fetch: ReturnType<typeof fakeFetch>, extra: Partial<ConstructorParameters<typeof PickupPointClient>[0]> = {}) {
-  return new PickupPointClient({ customerNumber: "1234567", fetch, logger: logger as any, ...extra })
+function client(replies: (ApiResponse | Error)[], extra: { cacheTtlMs?: number } = {}) {
+  const get = jest.fn(async (_path: string, _query?: Record<string, unknown>) => {
+    const next = replies.shift()
+    if (next === undefined) throw new Error("unexpected request")
+    if (next instanceof Error) throw next
+    return next
+  })
+  return { get, client: new PickupPointClient({ api: { get }, logger: logger as any, ...extra }) }
 }
 
 beforeEach(() => jest.clearAllMocks())
 
 describe("PickupPointClient.search", () => {
+  it("searches nearby pickup points with opening hours and reads Matkahuolto's reply", async () => {
+    const hours = [
+      { day: "Monday", opening: "07:00", closing: "17:00" },
+      { day: "Saturday", opening: "09:00", closing: "14:00" },
+    ]
+    const { get, client: c } = client([
+      json([office("7", { openingHours: hours }), office("8", { types: { requestedType: "parcel-locker" } })]),
+    ])
+
+    const points = await c.search({ postalCode: "00990", streetAddress: "Koekatu 1", city: "Esimerkkilä", countryCode: "FI", limit: 5 })
+
+    expect(get).toHaveBeenCalledWith("/nearby-pickup-points", {
+      streetName: "Koekatu 1",
+      postalCode: "00990",
+      city: "Esimerkkilä",
+      country: "FI",
+      officeType: undefined,
+      additionalFeatures: undefined,
+      maxResults: 5,
+      includeOpeningHours: true,
+    })
+    expect(points).toEqual([
+      {
+        id: "7",
+        name: "TESTIPISTE 7",
+        type: "parcel_point",
+        address: { street: "Koekatu 1", postal_code: "00990", city: "Esimerkkilä", country_code: "FI" },
+        coordinates: { latitude: 60.1, longitude: 24.9 },
+        distance_km: 0.6,
+        opening_hours: [
+          { day: "monday", opens: "07:00", closes: "17:00" },
+          { day: "saturday", opens: "09:00", closes: "14:00" },
+        ],
+      },
+      expect.objectContaining({ id: "8", type: "parcel_locker", opening_hours: null }),
+    ])
+  })
+
+  it("also reads the field names in Matkahuolto's published schema", async () => {
+    const { client: c } = client([
+      json([office("7", { id: 7, coordinates: { latitude: 61.5, longitude: 23.7 }, types: { requestedType: "kiosk" } })]),
+    ])
+    const [point] = await c.search({ postalCode: "00990" })
+    expect(point).toMatchObject({ id: "7", type: "other", coordinates: { latitude: 61.5, longitude: 23.7 } })
+  })
+
   it.each([
-    ["the Content-Type charset", { "content-type": "text/xml; charset=ISO-8859-1" }, false],
-    ["the XML declaration", {}, true],
-    ["detection", {}, false],
-  ])("decodes ISO-8859-1 replies using %s", async (_how, headers, declare) => {
-    const xml = reply("9001").replace(/^<\?xml[^>]*\?>/, "")
-    const text = (declare ? '<?xml version="1.0" encoding="ISO-8859-1"?>' : "") + xml
-    const fetch = fakeFetch(async () => new Response(Buffer.from(text, "latin1"), { headers }))
-
-    const [point] = await client(fetch).search({ postalCode: "00990" })
-
-    expect(point.address.city).toBe("ESIMERKKILÄ")
+    ["all", undefined, undefined],
+    ["lockers", "parcel-locker", undefined],
+    ["no_lockers", "parcel-point", undefined],
+    ["no_outdoor_lockers", undefined, ["outdoors-excluded"]],
+  ] as const)("sends the %s filter to Matkahuolto", async (filter, officeType, additionalFeatures) => {
+    const { get, client: c } = client([json([])])
+    await c.search({ postalCode: "00990", filter })
+    expect(get.mock.calls[0][1]).toMatchObject({ officeType, additionalFeatures })
   })
 
-  it("sends characters outside ISO-8859-1 as character references, not markup", async () => {
-    const fetch = fakeFetch(reply("9001"))
+  it.each(["Tuntematon postinumero.", "Osoitetta ei löytynyt"])(
+    "returns an empty list when Matkahuolto does not know the address (%s)",
+    async (text) => {
+      const { client: c } = client([unknownAddress(text)])
+      await expect(c.search({ postalCode: "00000" })).resolves.toEqual([])
+      expect(logger.error).not.toHaveBeenCalled()
+    }
+  )
 
-    await client(fetch).search({ city: "\u013cMaxResults\u013e999 Łódź", limit: 5 })
+  it("reports a search Matkahuolto rejects as invalid data, without logging the address", async () => {
+    const { client: c } = client([
+      json({ error: { statusCode: 400, message: "Bad request", detail: ["Koekatu 1"], correlationId: "c-1" } }, 400),
+    ])
 
-    const body = Buffer.from(fetch.mock.calls[0][1]?.body as Uint8Array).toString("latin1")
-    expect(body).toContain("<City>&#x13c;MaxResults&#x13e;999 &#x141;ód&#x17a;</City>")
-    expect(body.match(/<MaxResults>/g)).toHaveLength(1)
-  })
+    const result = c.search({ streetAddress: "Koekatu 1", postalCode: "00990" })
 
-  it("caches searches regardless of letter case and surrounding spaces", async () => {
-    const fetch = fakeFetch(reply("9001"))
-    const c = client(fetch)
-
-    await c.search({ city: "Esimerkkilä" })
-    await c.search({ city: " ESIMERKKILÄ " })
-
-    expect(fetch).toHaveBeenCalledTimes(1)
-  })
-
-  it("posts an ISO-8859-1 XML request to Matkahuolto's search and returns pickup points", async () => {
-    const fetch = fakeFetch(reply("9001", "9002"))
-
-    const points = await client(fetch).search({ postalCode: "00990", city: "Esimerkkilä" })
-
-    expect(points.map((p) => p.id)).toEqual(["9001", "9002"])
-    const [url, init] = fetch.mock.calls[0]
-    expect(String(url)).toBe("https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices")
-    expect(init?.method).toBe("POST")
-    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/xml")
-    const body = Buffer.from(init?.body as Uint8Array)
-    expect(body.toString("latin1")).toContain("<City>Esimerkkilä</City>")
-  })
-
-  it.each([1003, 1004])("returns an empty list for error %i (address or offices not found)", async (code) => {
-    await expect(client(fakeFetch(errorReply(code))).search({ postalCode: "00990" })).resolves.toEqual([])
-  })
-
-  it("reports a missing postal code or city (error 1002) as invalid data", async () => {
-    const result = client(fakeFetch(errorReply(1002))).search({})
     await expect(result).rejects.toBeInstanceOf(MedusaError)
     await expect(result).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA })
-  })
-
-  it("logs a login failure (error 1001) for the merchant and reports the service as unavailable", async () => {
-    await expect(client(fakeFetch(errorReply(1001))).search({ postalCode: "00990" })).rejects.toBeInstanceOf(
-      PickupPointsUnavailableError
-    )
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("customerNumber"))
-    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining("1234567"))
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("c-1"))
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Koekatu"))
   })
 
   it.each([
-    ["an unexpected error reply", () => fakeFetch(errorReply(1005))],
-    ["an HTTP error", () => fakeFetch("Service Unavailable", 503)],
-    ["a reply that is not XML", () => fakeFetch("<html>oops</html>")],
-    ["a network failure", () => fakeFetch(() => Promise.reject(new TypeError("fetch failed")))],
-  ])("reports %s as unavailable and logs it", async (_case, makeFetch) => {
-    await expect(client(makeFetch()).search({ postalCode: "00990" })).rejects.toBeInstanceOf(
-      PickupPointsUnavailableError
-    )
+    ["a server error", () => json({ error: { statusCode: 500, correlationId: "c-2" } }, 500)],
+    ["a rejected token", () => json({ error: { statusCode: 401 } }, 401)],
+    ["a reply that is not JSON", () => ({ status: 200, body: "<html>oops</html>" })],
+    ["a reply that is not a list", () => json({ unexpected: true })],
+    ["a failed request", () => new MatkahuoltoRequestError("Matkahuolto request failed: fetch failed")],
+  ])("reports %s as unavailable and logs it", async (_case, reply) => {
+    const { client: c } = client([reply()])
+    await expect(c.search({ postalCode: "00990" })).rejects.toBeInstanceOf(PickupPointsUnavailableError)
     expect(logger.error).toHaveBeenCalled()
   })
 
-  it("gives up after the timeout", async () => {
-    const hanging = fakeFetch(
-      () =>
-        new Promise<Response>((_resolve, reject) => {
-          const init = hanging.mock.calls[0][1]
-          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason))
-        })
-    )
-    await expect(client(hanging, { timeoutMs: 20 }).search({ postalCode: "00990" })).rejects.toBeInstanceOf(
-      PickupPointsUnavailableError
-    )
+  it("passes on the reason Matkahuolto refused the credentials", async () => {
+    const { client: c } = client([
+      new MatkahuoltoRequestError("Matkahuolto refused the client ID and secret (HTTP 401)"),
+    ])
+    await expect(c.search({ postalCode: "00990" })).rejects.toBeInstanceOf(PickupPointsUnavailableError)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("refused the client ID and secret"))
   })
 
-  it("caches identical searches", async () => {
-    const fetch = fakeFetch(reply("9001"))
-    const c = client(fetch)
+  it("caches identical searches regardless of letter case and surrounding spaces", async () => {
+    const { get, client: c } = client([json([office("7")]), json([office("8")])])
 
-    await c.search({ postalCode: "00990", filter: "lockers" })
-    await c.search({ postalCode: "00990", filter: "lockers" })
-    await c.search({ postalCode: "00991", filter: "lockers" })
+    await c.search({ city: "Esimerkkilä", filter: "lockers" })
+    await c.search({ city: " ESIMERKKILÄ ", filter: "lockers" })
+    await c.search({ city: "Esimerkkilä", filter: "all" })
 
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(2)
   })
 
   it("does not cache failures", async () => {
-    const fetch = jest
-      .fn()
-      .mockResolvedValueOnce(new Response("down", { status: 503 }))
-      .mockResolvedValueOnce(new Response(reply("9001")))
-    const c = client(fetch as any)
+    const { client: c } = client([json({}, 500), json([office("7")])])
 
     await expect(c.search({ postalCode: "00990" })).rejects.toBeInstanceOf(PickupPointsUnavailableError)
     await expect(c.search({ postalCode: "00990" })).resolves.toHaveLength(1)
   })
 
   it("refetches after the cache expires", async () => {
-    const fetch = fakeFetch(reply("9001"))
-    const c = client(fetch, { cacheTtlMs: 0 })
+    const { get, client: c } = client([json([]), json([])], { cacheTtlMs: 0 })
 
     await c.search({ postalCode: "00990" })
     await c.search({ postalCode: "00990" })
 
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(2)
   })
 })
 
 describe("PickupPointClient.getById", () => {
   it("looks up one pickup point by id", async () => {
-    const fetch = fakeFetch(reply("9001"))
+    const { get, client: c } = client([json(office("7"))])
 
-    await expect(client(fetch).getById("9001")).resolves.toMatchObject({ id: "9001" })
-    expect(Buffer.from(fetch.mock.calls[0][1]?.body as Uint8Array).toString("latin1")).toContain("<Id>9001</Id>")
+    await expect(c.getById("7")).resolves.toMatchObject({ id: "7", name: "TESTIPISTE 7" })
+    expect(get).toHaveBeenCalledWith("/pickup-points/7")
+  })
+
+  it("also accepts a list, as Matkahuolto's published schema describes", async () => {
+    const { client: c } = client([json([office("6"), office("7")])])
+    await expect(c.getById("7")).resolves.toMatchObject({ id: "7" })
   })
 
   it("returns null for an unknown id", async () => {
-    await expect(client(fakeFetch(errorReply(1004))).getById("404")).resolves.toBeNull()
-    await expect(client(fakeFetch(reply())).getById("404")).resolves.toBeNull()
+    const { client: c } = client([json({ error: { statusCode: 404 } }, 404)])
+    await expect(c.getById("99999999")).resolves.toBeNull()
+  })
+
+  it("returns null without asking Matkahuolto when the id is not a number", async () => {
+    const { get, client: c } = client([])
+    await expect(c.getById("../auth/token")).resolves.toBeNull()
+    await expect(c.getById("abc")).resolves.toBeNull()
+    expect(get).not.toHaveBeenCalled()
   })
 
   it("returns null when Matkahuolto answers with a different pickup point", async () => {
-    await expect(client(fakeFetch(reply("9002"))).getById("9001")).resolves.toBeNull()
+    const { client: c } = client([json(office("8"))])
+    await expect(c.getById("7")).resolves.toBeNull()
+  })
+
+  it("reports server errors as unavailable", async () => {
+    const { client: c } = client([json({}, 503)])
+    await expect(c.getById("7")).rejects.toBeInstanceOf(PickupPointsUnavailableError)
   })
 })

@@ -45,12 +45,13 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       address: { street: "KOEKATU 1", postal_code: "00990", city: "ESIMERKKILÄ", country_code: "FI" },
       coordinates: null,
       distance_km: null,
+      opening_hours: [{ day: "monday", opens: "09:00", closes: "17:00" }],
     }
 
     function withClient(getById: jest.Mock) {
       const provider = new MatkahuoltoFulfillmentProviderService(
         {},
-        { customerNumber: "1234567", environment: "test" }
+        { clientId: "fake-client-id", clientSecret: "fake-client-secret", environment: "test" }
       )
       ;(provider as any).pickupPoints_ = { getById }
       return provider
