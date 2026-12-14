@@ -69,35 +69,33 @@ both the same options: the plugin's API routes and jobs read one copy, the fulfi
 the other.
 
 ```ts
-const matkahuoltoOptions = {
-  clientId: process.env.MATKAHUOLTO_CLIENT_ID,
-  clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
-  environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
-  // Optional: remove if you book shipments in Matkahuolto's own service.
-  booking: {
-    customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
-    sender: {
-      name: "Example Shop Oy",
-      streetAddress: "Example Street 1",
-      postalCode: "00100",
-      city: "Helsinki",
-      phone: "+358 40 000 0000",
-    },
-    weightUnit: "g", // the unit of your product variants' weights
-  },
-  // Optional: remove if you don't use tracking.
-  tracking: {
-    username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
-    password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
-  },
-}
-
 module.exports = defineConfig({
   // ...
   plugins: [
     {
       resolve: "@froze-labs/medusa-plugin-matkahuolto",
-      options: matkahuoltoOptions,
+      options: {
+        clientId: process.env.MATKAHUOLTO_CLIENT_ID,
+        clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
+        environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+        // Optional: remove if you book shipments in Matkahuolto's own service.
+        booking: {
+          customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+          sender: {
+            name: "Example Shop Oy",
+            streetAddress: "Example Street 1",
+            postalCode: "00100",
+            city: "Helsinki",
+            phone: "+358 40 000 0000",
+          },
+          weightUnit: "g", // the unit of your product variants' weights
+        },
+        // Optional: remove if you don't use tracking.
+        tracking: {
+          username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+          password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+        },
+      },
     },
   ],
   modules: [
@@ -113,7 +111,28 @@ module.exports = defineConfig({
           {
             resolve: "@froze-labs/medusa-plugin-matkahuolto/providers/matkahuolto",
             id: "matkahuolto",
-            options: matkahuoltoOptions,
+            options: {
+              clientId: process.env.MATKAHUOLTO_CLIENT_ID,
+              clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
+              environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+              // Optional: remove if you book shipments in Matkahuolto's own service.
+              booking: {
+                customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+                sender: {
+                  name: "Example Shop Oy",
+                  streetAddress: "Example Street 1",
+                  postalCode: "00100",
+                  city: "Helsinki",
+                  phone: "+358 40 000 0000",
+                },
+                weightUnit: "g", // the unit of your product variants' weights
+              },
+              // Optional: remove if you don't use tracking.
+              tracking: {
+                username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
+                password: process.env.MATKAHUOLTO_TRACKING_PASSWORD,
+              },
+            },
           },
         ],
       },
