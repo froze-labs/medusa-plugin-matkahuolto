@@ -1,0 +1,68 @@
+import { matkahuoltoOptionsOfLocation, orderServices, servicesSetting, withServices } from "../services"
+
+describe("servicesSetting", () => {
+  it("sets every service to true or false, so saving replaces the whole setting", () => {
+    expect(servicesSetting(["EK", "IR20"])).toEqual({ EK: true, SP1: false, IR18: false, IR20: true })
+  })
+})
+
+describe("withServices", () => {
+  it("keeps existing data and sets every service explicitly, as Medusa merges saved JSON", () => {
+    expect(withServices({ id: "pickup_point_parcel" }, ["EK"])).toEqual({
+      id: "pickup_point_parcel",
+      matkahuolto_services: { EK: true, SP1: false, IR18: false, IR20: false },
+    })
+    expect(withServices(null, [])).toEqual({
+      matkahuolto_services: { EK: false, SP1: false, IR18: false, IR20: false },
+    })
+  })
+})
+
+describe("matkahuoltoOptionsOfLocation", () => {
+  it("lists the location's Matkahuolto shipping options across its zones", () => {
+    const location = {
+      fulfillment_sets: [
+        {
+          service_zones: [
+            {
+              shipping_options: [
+                { id: "so_1", name: "Pickup point", provider_id: "matkahuolto_matkahuolto", data: { id: "pickup_point_parcel" } },
+                { id: "so_2", name: "Standard", provider_id: "manual_manual", data: {} },
+              ],
+            },
+            { shipping_options: [{ id: "so_3", name: "Pickup point (Lapland)", provider_id: "matkahuolto_mh", data: null }] },
+          ],
+        },
+        { service_zones: null },
+      ],
+    }
+    expect(matkahuoltoOptionsOfLocation(location)).toEqual([
+      { id: "so_1", name: "Pickup point", data: { id: "pickup_point_parcel" } },
+      { id: "so_3", name: "Pickup point (Lapland)", data: {} },
+    ])
+    expect(matkahuoltoOptionsOfLocation({})).toEqual([])
+  })
+})
+
+describe("orderServices", () => {
+  it("reads the services saved on the order's Matkahuolto shipping method", () => {
+    const order = {
+      shipping_methods: [
+        { data: {} },
+        { data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"] } },
+      ],
+    }
+    expect(orderServices(order)).toEqual(["EK", "IR18"])
+  })
+
+  it("joins the services of all Matkahuolto shipping methods, and is null if one has none", () => {
+    const worked = { data: { pickup_point_id: "8149", matkahuolto_services: ["EK"] } }
+    expect(orderServices({ shipping_methods: [worked, { data: { pickup_point_id: "4001", matkahuolto_services: ["SP1"] } }] })).toEqual(["EK", "SP1"])
+    expect(orderServices({ shipping_methods: [worked, { data: { pickup_point_id: "4001" } }] })).toBeNull()
+  })
+
+  it("is null when they haven't been worked out", () => {
+    expect(orderServices({ shipping_methods: [{ data: { pickup_point_id: "8149" } }] })).toBeNull()
+    expect(orderServices({})).toBeNull()
+  })
+})

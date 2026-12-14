@@ -28,7 +28,7 @@ describe("buildShipmentRequest", () => {
 
   it("builds a pickup-point parcel paid by the sender, as Matkahuolto accepts it", () => {
     expect(
-      buildShipmentRequest({ booking, pickupPointId: "8149", receiver, reference: "1001", weightKg: 1.5 })
+      buildShipmentRequest({ booking, pickupPointId: "8149", receiver, reference: "1001", weightKg: 1.5, services: [] })
     ).toEqual({
       shipments: [
         {
@@ -67,6 +67,7 @@ describe("buildShipmentRequest", () => {
       receiver: { name: "Teppo Testaaja", address: receiver.address },
       reference: "1001",
       weightKg: 0.25,
+      services: [],
     })
     const [shipment] = request.shipments
     expect(shipment.labelSize).toBe("PDF_A5")
@@ -74,6 +75,22 @@ describe("buildShipmentRequest", () => {
     expect(shipment.parties.sender).not.toHaveProperty("email")
     expect(shipment.parties.receiver).not.toHaveProperty("phoneNumber")
     expect(shipment.parties.receiver).not.toHaveProperty("email")
+    expect(shipment).not.toHaveProperty("additionalServices")
+  })
+
+  it("adds the parcel's additional services", () => {
+    const request = buildShipmentRequest({
+      booking,
+      pickupPointId: "8149",
+      receiver,
+      reference: "1001",
+      weightKg: 1.5,
+      services: ["EK", "IR18"],
+    })
+    expect(request.shipments[0].additionalServices).toEqual([
+      { additionalServiceCode: "EK" },
+      { additionalServiceCode: "IR18" },
+    ])
   })
 })
 

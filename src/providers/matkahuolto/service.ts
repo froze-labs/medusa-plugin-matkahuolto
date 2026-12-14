@@ -1,3 +1,4 @@
+import { savedServices } from "../../lib/additional-services"
 import {
   AbstractFulfillmentProviderService,
   MedusaError,
@@ -135,6 +136,15 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
       )
     }
 
+    const services = savedServices(data)
+    if (!services) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "This order's Matkahuolto additional services haven't been worked out yet, so the shipment " +
+          'can\'t be booked. Open the order in the admin and choose "Work out services".'
+      )
+    }
+
     const weightKg = shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
     const address = fulfillment.delivery_address ?? ({} as Partial<FulfillmentDTO["delivery_address"]>)
     const customer = (order as { customer?: { email?: string | null } | null } | undefined)?.customer
@@ -160,6 +170,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
         },
         reference: orderNumber === undefined || orderNumber === null ? "" : String(orderNumber),
         weightKg,
+        services,
       })
     )
 
@@ -170,6 +181,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
         matkahuolto: {
           shipment_number: shipment.shipmentNumber,
           parcel_numbers: shipment.parcelNumbers,
+          additional_services: services,
         },
         ...(shipment.label
           ? { matkahuolto_label_pdf: { file_name: shipment.label.fileName, base64: shipment.label.base64 } }

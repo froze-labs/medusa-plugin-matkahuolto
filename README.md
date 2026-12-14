@@ -41,7 +41,8 @@ The plugin books pickup-point parcels with Matkahuolto when a fulfillment is cre
 | Labels for many orders at once | ⏳ |
 | Multi-parcel shipments | ⏳ |
 | Return shipments with a label or an activation code | ⏳ |
-| Additional services (fragile, large parcel, LQ, ...) | ⏳ |
+| Additional services: handle with care, extended storage, age verification | ✅ |
+| Dangerous goods and limited quantity (LQ) | ⏳ |
 | Pickup-point opening hours | ✅ |
 | Cancelling a booked shipment | ✅ |
 | Shipping prices calculated by Matkahuolto | ❓ |
@@ -274,6 +275,39 @@ Medusa's File Module and gives it to admin users through
   own handler to that hook.
 - Labels are stored for fulfillments created from an order, as in the Medusa admin.
 
+#### Additional services
+
+Matkahuolto can add services to a parcel. The plugin offers those that suit pickup-point parcels:
+
+| Service | Code |
+| --- | --- |
+| Handle with care | `EK` |
+| Extended storage (7 days) | `SP1` |
+| Age verification (18+) | `IR18` |
+| Age verification (20+) | `IR20` |
+
+Set them in the Medusa admin:
+
+- **On a shipping option:** the stock location page has a **Matkahuolto additional services**
+  section with the location's Matkahuolto shipping options. Services ticked there are added to
+  every parcel sent with that option.
+- **On a product:** the product page has the same section. Services ticked there are added to
+  every parcel that contains the product, e.g. an age check for age-restricted goods.
+
+A parcel gets the services of its shipping option and of all its products. If it needs both age
+checks, it gets only 20+.
+
+The services are worked out from the cart when the order is placed and saved on the order, so the
+booking adds exactly the services the order was placed with. Later changes to the settings don't
+affect orders already placed. When an order edit adds items, their products' services are added
+to the order's; services the order already has are never removed. The order page shows the order's services, and each shipment's
+booked services. An order whose services aren't saved, such as one placed before the plugin
+offered them, can't be booked: the order page shows **Work out services**, which works them out
+from the current settings.
+
+The settings are saved in the shipping option's `data` and the product's `metadata`, under
+`matkahuolto_services`.
+
 #### Cancelling
 
 Cancelling a fulfillment in Medusa deletes the shipment in Matkahuolto. If Matkahuolto does not
@@ -301,6 +335,21 @@ Booking and labels:
 - With Medusa's default local File Module provider, labels are served publicly under `/static`.
   Use a provider that keeps private files private, such as S3, in production.
 
+Additional services:
+
+- Dangerous goods (VA) and limited quantity (LQ) are not offered: Matkahuolto needs
+  hazardous-material details for them. Delivery services, such as handing over personally, and
+  the outdoor locker exclusion are not offered either: they don't suit pickup-point parcels.
+- An order's services are saved a moment after it is placed. A fulfillment created before that,
+  or for an order whose services couldn't be saved, is refused until **Work out services** is used
+  on the order page. That uses the settings at that moment, not when the order was placed.
+- Services for items added in an order edit are added a moment after the edit is confirmed. A
+  fulfillment created in that moment, or after adding them failed (logged as an error), is booked
+  without them. Check the order page's services before fulfilling an edited order.
+- Services are worked out for the whole order: each parcel gets the services of all the order's
+  products, even ones shipped in another parcel or with another provider, plus its own shipping
+  option's.
+
 Checkout and pickup points:
 
 - Shipping prices are not calculated by the plugin: give the shipping option a flat rate. The
@@ -321,6 +370,10 @@ Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in p
 - Some pickup points are not printed on the label, though the shipment is booked to them.
 - An unknown pickup-point id is accepted in a booking without an error. The plugin checks the id
   at checkout, so this only matters if the pickup point closes after the order.
+- Bookings of pickup-point parcels are accepted with delivery services too, so acceptance doesn't
+  show which services apply to pickup-point parcels.
+- Age verification is accepted but not printed on the label, so it is not confirmed how the
+  pickup point is told to check the customer's age.
 
 ## Local development
 
@@ -372,8 +425,9 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | `src/api` | Store API routes (pickup-point search) and admin API routes (label download) |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows and the workflow hook that stores labels |
-| `src/admin` | Admin widgets: the order's pickup point, its opening hours and its shipments |
-| `src/modules`, `src/links`, `src/subscribers` | Data models, module links, event subscribers |
+| `src/admin` | Admin widgets: the order's pickup point, opening hours, services and shipments; additional services on products and stock locations |
+| `src/subscribers` | Saves a new order's additional services |
+| `src/modules`, `src/links` | Data models, module links |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 
 ## Support

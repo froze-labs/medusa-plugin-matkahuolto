@@ -74,6 +74,8 @@ export type OrderShipment = {
   shipmentNumber: string
   hasLabel: boolean
   canceled: boolean
+  /** The additional services it was booked with. */
+  services: string[]
 }
 
 type FulfillmentLike = {
@@ -93,6 +95,9 @@ export function shipmentsFromOrder(order: { fulfillments?: FulfillmentLike[] | n
       shipmentNumber: booked.shipment_number,
       hasLabel: typeof booked.label_file_id === "string" && booked.label_file_id !== "",
       canceled: Boolean(fulfillment.canceled_at),
+      services: Array.isArray(booked.additional_services)
+        ? booked.additional_services.filter((code): code is string => typeof code === "string")
+        : [],
     })
   }
   return shipments
