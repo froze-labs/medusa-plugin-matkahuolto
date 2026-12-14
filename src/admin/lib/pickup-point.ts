@@ -68,3 +68,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function text(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
+
+export type OrderShipment = {
+  fulfillmentId: string
+  shipmentNumber: string
+  hasLabel: boolean
+  canceled: boolean
+}
+
+type FulfillmentLike = {
+  id: string
+  canceled_at?: string | Date | null
+  data?: Record<string, unknown> | null
+}
+
+/** Shipments the provider booked with Matkahuolto for the order's fulfillments. */
+export function shipmentsFromOrder(order: { fulfillments?: FulfillmentLike[] | null }): OrderShipment[] {
+  const shipments: OrderShipment[] = []
+  for (const fulfillment of order.fulfillments ?? []) {
+    const booked = fulfillment.data?.matkahuolto
+    if (!isRecord(booked) || typeof booked.shipment_number !== "string") continue
+    shipments.push({
+      fulfillmentId: fulfillment.id,
+      shipmentNumber: booked.shipment_number,
+      hasLabel: typeof booked.label_file_id === "string" && booked.label_file_id !== "",
+      canceled: Boolean(fulfillment.canceled_at),
+    })
+  }
+  return shipments
+}

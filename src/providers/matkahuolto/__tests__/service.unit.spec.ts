@@ -116,6 +116,129 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     await expect(service.cancelFulfillment({})).resolves.toEqual({})
   })
 
+  describe("with booking set up", () => {
+    const options = {
+      clientId: "fake-client-id",
+      clientSecret: "fake-client-secret",
+      environment: "test",
+      booking: {
+        customerNumber: "1234567",
+        sender: { name: "Testikauppa Oy", streetAddress: "Testikatu 1", postalCode: "00990", city: "Esimerkkilä" },
+        weightUnit: "g",
+      },
+    } as const
+    const order = {
+      id: "order_1",
+      display_id: 1001,
+      email: "teppo@example.com",
+      items: [{ id: "item_1", title: "Paita", product_title: "Testipaita", variant: { weight: 750 } }],
+    }
+    const fulfillment = {
+      delivery_address: {
+        first_name: "Teppo",
+        last_name: "Testaaja",
+        address_1: "Koekatu 2",
+        postal_code: "00990",
+        city: "Esimerkkilä",
+        country_code: "fi",
+        phone: "0401111111",
+      },
+    }
+    const items = [{ line_item_id: "item_1", quantity: 2 }]
+    const data = { pickup_point_id: "8149", pickup_point: { id: "8149" } }
+
+    function withShipments(shipments: { book?: jest.Mock; cancel?: jest.Mock }) {
+      const provider = new MatkahuoltoFulfillmentProviderService({}, options as any)
+      ;(provider as any).shipments_ = shipments
+      return provider
+    }
+
+    it("books a pickup-point parcel and returns its shipment number and label", async () => {
+      const book = jest.fn().mockResolvedValue({
+        shipmentNumber: "MH000000001FI",
+        parcelNumbers: ["MH000000001FI"],
+        label: { fileName: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
+      })
+
+      const result = await withShipments({ book }).createFulfillment(data, items, order as any, fulfillment as any)
+
+      const [request] = book.mock.calls[0]
+      expect(request.shipments[0]).toMatchObject({
+        productCode: "80",
+        shipmentWeight: 1.5,
+        parties: {
+          sender: { customerNumber: "1234567", reference: "1001" },
+          receiver: {
+            name: "Teppo Testaaja",
+            phoneNumber: "0401111111",
+            email: "teppo@example.com",
+            address: { streetAddress: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+          },
+          destinationServicePoint: { servicePointCode: "8149" },
+        },
+      })
+      expect(result).toEqual({
+        data: {
+          ...data,
+          booked_with_matkahuolto: true,
+          matkahuolto: { shipment_number: "MH000000001FI", parcel_numbers: ["MH000000001FI"] },
+          matkahuolto_label_pdf: { file_name: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
+        },
+        labels: [{ tracking_number: "MH000000001FI", tracking_url: "", label_url: "" }],
+      })
+    })
+
+    it("uses the customer's email when the order has none", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH1", parcelNumbers: [], label: null })
+      const { email: _email, ...withoutEmail } = order
+      await withShipments({ book }).createFulfillment(
+        data,
+        items,
+        { ...withoutEmail, customer: { email: "customer@example.com" } } as any,
+        fulfillment as any
+      )
+      expect(book.mock.calls[0][0].shipments[0].parties.receiver.email).toBe("customer@example.com")
+    })
+
+    it("refuses a fulfillment without a pickup point before contacting Matkahuolto", async () => {
+      const book = jest.fn()
+      await expect(
+        withShipments({ book }).createFulfillment({}, items, order as any, fulfillment as any)
+      ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining("pickup point") })
+      expect(book).not.toHaveBeenCalled()
+    })
+
+    it("refuses products without a weight before contacting Matkahuolto", async () => {
+      const book = jest.fn()
+      const unweighed = { ...order, items: [{ ...order.items[0], variant: { weight: null } }] }
+      await expect(
+        withShipments({ book }).createFulfillment(data, items, unweighed as any, fulfillment as any)
+      ).rejects.toThrow(/Testipaita/)
+      expect(book).not.toHaveBeenCalled()
+    })
+
+    it("cancels the booked shipment with Matkahuolto", async () => {
+      const cancel = jest.fn().mockResolvedValue(undefined)
+      await expect(
+        withShipments({ cancel }).cancelFulfillment({ matkahuolto: { shipment_number: "MH000000001FI" } })
+      ).resolves.toEqual({})
+      expect(cancel).toHaveBeenCalledWith("MH000000001FI")
+    })
+
+    it("keeps the fulfillment when Matkahuolto does not cancel", async () => {
+      const cancel = jest.fn().mockRejectedValue(new MedusaError(MedusaError.Types.NOT_ALLOWED, "no"))
+      await expect(
+        withShipments({ cancel }).cancelFulfillment({ matkahuolto: { shipment_number: "MH1" } })
+      ).rejects.toMatchObject({ type: MedusaError.Types.NOT_ALLOWED })
+    })
+
+    it("cancels fulfillments recorded before booking was set up without contacting Matkahuolto", async () => {
+      const cancel = jest.fn()
+      await expect(withShipments({ cancel }).cancelFulfillment({ booked_with_matkahuolto: false })).resolves.toEqual({})
+      expect(cancel).not.toHaveBeenCalled()
+    })
+  })
+
   it("has no documents to offer", async () => {
     await expect(service.getFulfillmentDocuments({})).resolves.toEqual([])
     await expect(service.getShipmentDocuments({})).resolves.toEqual([])

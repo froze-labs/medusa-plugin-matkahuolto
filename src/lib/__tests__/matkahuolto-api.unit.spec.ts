@@ -150,6 +150,46 @@ describe("MatkahuoltoApiClient", () => {
   })
 })
 
+describe("MatkahuoltoApiClient.post and delete", () => {
+  it("sends a JSON body with the Bearer token", async () => {
+    const { fetch, apiCalls } = fakeFetch([() => tokenReply("t")], [() => new Response("{}", { status: 201 })])
+
+    const response = await new MatkahuoltoApiClient({ ...credentials, fetch }).post("/shipments", {
+      shipments: [{ productCode: "80" }],
+    })
+
+    expect(response.status).toBe(201)
+    const [call] = apiCalls()
+    expect(call.url).toBe("https://api-test.matkahuolto.fi/api/e-public-api/v5/shipments")
+    expect(call.init?.method).toBe("POST")
+    expect(header(call, "Content-Type")).toBe("application/json")
+    expect(header(call, "Authorization")).toBe("Bearer t")
+    expect(JSON.parse(String(call.init?.body))).toEqual({ shipments: [{ productCode: "80" }] })
+  })
+
+  it("retries a POST once with a new token when the token is rejected", async () => {
+    const { fetch, apiCalls } = fakeFetch(
+      [() => tokenReply("old"), () => tokenReply("new")],
+      [() => new Response("", { status: 401 }), () => new Response("{}", { status: 201 })]
+    )
+    await new MatkahuoltoApiClient({ ...credentials, fetch }).post("/shipments", {})
+    expect(apiCalls().map((c) => [header(c, "Authorization"), c.init?.body])).toEqual([
+      ["Bearer old", "{}"],
+      ["Bearer new", "{}"],
+    ])
+  })
+
+  it("sends a DELETE without a body", async () => {
+    const { fetch, apiCalls } = fakeFetch([() => tokenReply("t")], [() => new Response(null, { status: 204 })])
+
+    const response = await new MatkahuoltoApiClient({ ...credentials, fetch }).delete("/shipments/MH1")
+
+    expect(response).toEqual({ status: 204, body: "" })
+    expect(apiCalls()[0].init?.method).toBe("DELETE")
+    expect(apiCalls()[0].init?.body).toBeUndefined()
+  })
+})
+
 describe("getMatkahuoltoApi", () => {
   it("shares one client, and so one token, per set of credentials", () => {
     expect(getMatkahuoltoApi(credentials)).toBe(getMatkahuoltoApi({ ...credentials }))

@@ -1,12 +1,39 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { AdminOrder, DetailWidgetProps } from "@medusajs/framework/types"
 import { Fragment } from "react"
-import { Container, Heading, Text } from "@medusajs/ui"
-import { pickupPointsFromOrder } from "../lib/pickup-point"
+import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
+import { pickupPointsFromOrder, shipmentsFromOrder } from "../lib/pickup-point"
+
+// Set by Medusa's admin build: where the Medusa server is.
+declare const __BACKEND_URL__: string | undefined
+
+/**
+ * Opens a fulfillment's label. The tab is opened before the request, so browsers don't block it
+ * as a pop-up, and then sent to the short-lived download link.
+ */
+async function openLabel(fulfillmentId: string) {
+  const tab = window.open("", "_blank")
+  try {
+    const backend = typeof __BACKEND_URL__ === "string" ? __BACKEND_URL__.replace(/\/$/, "") : ""
+    const response = await fetch(`${backend}/admin/matkahuolto/fulfillments/${fulfillmentId}/label`, {
+      credentials: "include",
+    })
+    const body = await response.json().catch(() => ({}))
+    if (!response.ok || typeof body.url !== "string") {
+      throw new Error(body.message || "The label could not be loaded")
+    }
+    if (tab) tab.location.href = body.url
+    else window.location.href = body.url
+  } catch (error) {
+    tab?.close()
+    toast.error(error instanceof Error ? error.message : "The label could not be loaded")
+  }
+}
 
 const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
   const points = pickupPointsFromOrder(order)
-  if (points.length === 0) return null
+  const shipments = shipmentsFromOrder(order as Parameters<typeof shipmentsFromOrder>[0])
+  if (points.length === 0 && shipments.length === 0) return null
 
   return (
     <Container className="divide-y p-0">
@@ -47,6 +74,30 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
         </div>
       ))}
+      {shipments.length > 0 && (
+        <div className="px-6 py-4">
+          <Text size="small" weight="plus" leading="compact" className="mb-2">
+            Matkahuolto shipments
+          </Text>
+          {shipments.map((shipment) => (
+            <div key={shipment.fulfillmentId} className="flex items-center justify-between gap-x-2 py-1">
+              <Text
+                size="small"
+                leading="compact"
+                className={shipment.canceled ? "text-ui-fg-muted line-through" : "text-ui-fg-subtle"}
+              >
+                {shipment.shipmentNumber}
+                {shipment.canceled ? " (cancelled)" : ""}
+              </Text>
+              {shipment.hasLabel && !shipment.canceled && (
+                <Button size="small" variant="secondary" onClick={() => openLabel(shipment.fulfillmentId)}>
+                  Download label
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </Container>
   )
 }

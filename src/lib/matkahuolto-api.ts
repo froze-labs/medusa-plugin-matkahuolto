@@ -55,19 +55,50 @@ export class MatkahuoltoApiClient {
     this.now = options.now ?? Date.now
   }
 
-  /**
-   * Sends a GET request and returns the status and body, whatever the status. If Matkahuolto
-   * rejects the token, gets a new one and tries once more.
-   */
+  /** Sends a GET request. See {@link request}. */
   async get(path: string, query: QueryParams = {}): Promise<ApiResponse> {
-    const url = this.url(path, query)
-    let token = await this.accessToken()
-    let response = await this.send(url, { Authorization: `Bearer ${token}` })
+    return this.request("GET", path, { query })
+  }
 
+  /** Sends a POST request with a JSON body. See {@link request}. */
+  async post(path: string, body: unknown, options: { timeoutMs?: number } = {}): Promise<ApiResponse> {
+    return this.request("POST", path, { body, timeoutMs: options.timeoutMs })
+  }
+
+  /** Sends a DELETE request. See {@link request}. */
+  async delete(path: string): Promise<ApiResponse> {
+    return this.request("DELETE", path)
+  }
+
+  /**
+   * Sends a request and returns the status and body, whatever the status. If Matkahuolto rejects
+   * the token, gets a new one and tries once more: a rejected token means the request was not
+   * handled, so this is safe for POST and DELETE too.
+   */
+  private async request(
+    method: string,
+    path: string,
+    { query = {}, body, timeoutMs }: { query?: QueryParams; body?: unknown; timeoutMs?: number } = {}
+  ): Promise<ApiResponse> {
+    const url = this.url(path, query)
+    const json = body === undefined ? undefined : JSON.stringify(body)
+    const send = (token: string) =>
+      this.send(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: json,
+        timeoutMs,
+      })
+
+    let token = await this.accessToken()
+    let response = await send(token)
     if (response.status === 401) {
       this.forget(token)
       token = await this.accessToken()
-      response = await this.send(url, { Authorization: `Bearer ${token}` })
+      response = await send(token)
     }
     return response
   }
@@ -103,9 +134,9 @@ export class MatkahuoltoApiClient {
 
   private async requestToken(): Promise<string> {
     const response = await this.send(`${this.baseUrl}/auth/token`, {
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
-    }, "POST")
+      method: "POST",
+      headers: { client_id: this.clientId, client_secret: this.clientSecret },
+    })
 
     if (response.status === 400 || response.status === 401 || response.status === 403) {
       throw new MatkahuoltoRequestError(
@@ -138,14 +169,19 @@ export class MatkahuoltoApiClient {
 
   private async send(
     url: string,
-    headers: Record<string, string>,
-    method = "GET"
+    {
+      method,
+      headers,
+      body,
+      timeoutMs = this.timeoutMs,
+    }: { method: string; headers: Record<string, string>; body?: string; timeoutMs?: number }
   ): Promise<ApiResponse> {
     try {
       const response = await this.fetch(url, {
         method,
         headers: { Accept: "application/json", ...headers },
-        signal: AbortSignal.timeout(this.timeoutMs),
+        body,
+        signal: AbortSignal.timeout(timeoutMs),
       })
       return { status: response.status, body: await response.text() }
     } catch (error) {

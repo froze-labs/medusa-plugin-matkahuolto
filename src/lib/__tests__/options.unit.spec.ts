@@ -97,6 +97,88 @@ describe("parseMatkahuoltoOptions", () => {
     expect(parseError("fake-client-id").message).toContain("options: must be an object")
   })
 
+  describe("booking", () => {
+    const sender = {
+      name: "Testikauppa Oy",
+      streetAddress: "Testikatu 1",
+      postalCode: "00990",
+      city: "Esimerkkilä",
+    }
+    const booking = { customerNumber: "1234567", sender, weightUnit: "g" }
+
+    it("is optional, so pickup points work without it", () => {
+      expect(parseMatkahuoltoOptions(valid).booking).toBeUndefined()
+    })
+
+    it("fills in the defaults", () => {
+      expect(parseMatkahuoltoOptions({ ...valid, booking }).booking).toEqual({
+        customerNumber: "1234567",
+        sender: { ...sender, country: "FI" },
+        weightUnit: "g",
+        labelSize: "PDF_10x15",
+      })
+    })
+
+    it("accepts a numeric customer number, contact details, a country and an A5 label", () => {
+      const parsed = parseMatkahuoltoOptions({
+        ...valid,
+        booking: {
+          ...booking,
+          customerNumber: 1234567,
+          sender: { ...sender, country: "se", phone: "+358 40 000 0000", email: "shop@example.com" },
+          weightUnit: "kg",
+          labelSize: "PDF_A5",
+        },
+      }).booking
+      expect(parsed).toMatchObject({
+        customerNumber: "1234567",
+        sender: { country: "SE", phone: "+358 40 000 0000", email: "shop@example.com" },
+        weightUnit: "kg",
+        labelSize: "PDF_A5",
+      })
+    })
+
+    it("names every missing booking option", () => {
+      const message = parseError({ ...valid, booking: { sender: {} } }).message
+      for (const path of [
+        "booking.customerNumber: required",
+        "booking.weightUnit: required",
+        "booking.sender.name: required",
+        "booking.sender.streetAddress: required",
+        "booking.sender.postalCode: required",
+        "booking.sender.city: required",
+      ]) {
+        expect(message).toContain(path)
+      }
+    })
+
+    it("rejects invalid values without revealing them", () => {
+      const message = parseError({
+        ...valid,
+        booking: {
+          ...booking,
+          customerNumber: -7654321,
+          sender: { ...sender, country: "Suomi", email: "not-an-email-9876" },
+          weightUnit: "lb",
+          labelSize: "ZPL_10x15",
+        },
+      }).message
+      expect(message).toContain("booking.customerNumber: must be a non-negative whole number")
+      expect(message).toContain("booking.sender.country: must be a two-letter country code")
+      expect(message).toContain("booking.sender.email: must be an email address")
+      expect(message).toContain('booking.weightUnit: must be one of "g", "kg"')
+      expect(message).toContain('booking.labelSize: must be one of "PDF_10x15", "PDF_A5"')
+      expect(message).not.toContain("7654321")
+      expect(message).not.toContain("9876")
+    })
+
+    it("rejects unknown booking options", () => {
+      expect(parseError({ ...valid, booking: { ...booking, payer: "x" } }).message).toContain(
+        "booking.payer: unknown option"
+      )
+    })
+  })
+
   it("starts error messages with the plugin name", () => {
     expect(parseError({}).message).toMatch(/^Matkahuolto plugin: invalid options/)
   })

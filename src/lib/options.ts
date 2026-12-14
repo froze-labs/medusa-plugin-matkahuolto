@@ -3,6 +3,41 @@ import { MedusaError } from "@medusajs/framework/utils"
 
 const nonEmpty = z.string().trim().min(1, "must not be empty")
 
+const customerNumber = z
+  .union([z.string(), z.number()])
+  .refine((value) => typeof value === "string" || (Number.isInteger(value) && value >= 0), {
+    message: "must be a non-negative whole number",
+    abort: true,
+  })
+  .transform((value) => String(value).trim())
+  .pipe(nonEmpty)
+
+const countryCode = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{2}$/, "must be a two-letter country code")
+  .transform((code) => code.toUpperCase())
+
+/** Settings for booking shipments with Matkahuolto. Without them, nothing is booked. */
+const bookingSchema = z.strictObject({
+  /** Matkahuolto contract customer number. Booked shipments are billed to it. */
+  customerNumber,
+  /** The shop, as printed on labels as the sender. */
+  sender: z.strictObject({
+    name: nonEmpty,
+    streetAddress: nonEmpty,
+    postalCode: nonEmpty,
+    city: nonEmpty,
+    country: countryCode.default("FI"),
+    phone: nonEmpty.optional(),
+    email: z.email("must be an email address").optional(),
+  }),
+  /** The unit of product variant weights in this shop. Matkahuolto is sent kilograms. */
+  weightUnit: z.enum(["g", "kg"]),
+  /** Label paper: 10 × 15 cm or A5. */
+  labelSize: z.enum(["PDF_10x15", "PDF_A5"]).default("PDF_10x15"),
+})
+
 const optionsSchema = z.strictObject({
   /** API client ID from Matkahuolto, exchanged with the secret for an access token. */
   clientId: nonEmpty,
@@ -17,9 +52,11 @@ const optionsSchema = z.strictObject({
       password: nonEmpty,
     })
     .optional(),
+  booking: bookingSchema.optional(),
 })
 
 export type MatkahuoltoOptions = z.infer<typeof optionsSchema>
+export type BookingOptions = NonNullable<MatkahuoltoOptions["booking"]>
 
 /**
  * Validates the plugin's options. Throws a MedusaError (INVALID_DATA) that names every problem
@@ -51,6 +88,18 @@ const expectedTypes: Record<string, string> = {
   tracking: "an object",
   "tracking.username": "a string",
   "tracking.password": "a string",
+  booking: "an object",
+  "booking.customerNumber": "a string or number",
+  "booking.sender": "an object",
+  "booking.sender.name": "a string",
+  "booking.sender.streetAddress": "a string",
+  "booking.sender.postalCode": "a string",
+  "booking.sender.city": "a string",
+  "booking.sender.country": "a string",
+  "booking.sender.phone": "a string",
+  "booking.sender.email": "a string",
+  "booking.weightUnit": "a string",
+  "booking.labelSize": "a string",
 }
 
 function describeIssue(issue: z.core.$ZodIssue, input: unknown): string {
@@ -75,8 +124,8 @@ function describeIssue(issue: z.core.$ZodIssue, input: unknown): string {
   if (issue.code === "too_small" && issue.origin === "string") {
     return `${path}: must not be empty`
   }
-  if (issue.code === "custom") {
-    // Only our own refinements produce custom issues, and their messages contain no values.
+  if (issue.code === "custom" || issue.code === "invalid_format") {
+    // Only our own refinements and formats produce these, and their messages contain no values.
     return `${path}: ${issue.message}`
   }
   return `${path}: invalid`

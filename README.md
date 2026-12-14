@@ -11,13 +11,12 @@ Matkahuolto fulfillment plugin for Medusa.
 
 ### Shipping methods
 
-Booking any of these needs Matkahuolto's shipment booking API, which the plugin does not support
-yet. Until then, the plugin offers a pickup-point parcel option at checkout and you book the
-shipment in Matkahuolto's own service (see [Usage](#usage)).
+The plugin books pickup-point parcels with Matkahuolto when a fulfillment is created (see
+[Booking shipments](#booking-shipments)). The other methods are not supported yet.
 
 | Shipping method | Status |
 | --- | --- |
-| Pickup-point parcel (Lähellä-paketti), with pickup-point search | ⏳ |
+| Pickup-point parcel (Lähellä-paketti), with pickup-point search | ✅ |
 | Parcel to a delivery point (Jakopaketti) | ⏳ |
 | Home delivery (Kotijakelu) | ⏳ |
 | Express parcel (Pikapaketti) | ⏳ |
@@ -37,14 +36,14 @@ shipment in Matkahuolto's own service (see [Usage](#usage)).
 | Parcel tracking: orders marked delivered automatically | 🚧 |
 | Tracking events shown on the order in the Medusa admin | 🚧 |
 | Tracking events for notification plugins (e.g. "ready to be collected") | 🚧 |
-| Shipment booking from the Medusa admin | ⏳ |
-| Labels as PDF (A5 or 100 × 150 mm) | ⏳ |
+| Shipment booking from the Medusa admin | ✅ |
+| Labels as PDF (A5 or 100 × 150 mm) | ✅ |
 | Labels for many orders at once | ⏳ |
 | Multi-parcel shipments | ⏳ |
 | Return shipments with a label or an activation code | ⏳ |
 | Additional services (fragile, large parcel, LQ, ...) | ⏳ |
 | Pickup-point opening hours | ✅ |
-| Cancelling a booked shipment | ⏳ |
+| Cancelling a booked shipment | ✅ |
 | Shipping prices calculated by Matkahuolto | ❓ |
 
 ## Requirements
@@ -52,6 +51,10 @@ shipment in Matkahuolto's own service (see [Usage](#usage)).
 - Medusa 2.20 or later
 - Node.js 20.19+ or 22.12+ (Medusa 2.23 itself needs Node 22.22+)
 - A Matkahuolto API client ID and client secret.
+- For booking shipments:
+  - your Matkahuolto customer number, which pays for the shipments;
+  - a weight on every product variant you ship (see [Weights](#weights));
+  - a File Module provider for the labels (see [Labels](#labels)).
 - For tracking: a tracking username and password, which Matkahuolto creates on request. They
   are separate from the client ID and secret.
 
@@ -75,6 +78,18 @@ module.exports = defineConfig({
         clientId: process.env.MATKAHUOLTO_CLIENT_ID,
         clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
         environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+        // Optional: remove if you book shipments in Matkahuolto's own service.
+        booking: {
+          customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+          sender: {
+            name: "Example Shop Oy",
+            streetAddress: "Example Street 1",
+            postalCode: "00100",
+            city: "Helsinki",
+            phone: "+358 40 000 0000",
+          },
+          weightUnit: "g", // the unit of your product variants' weights
+        },
         // Optional: remove if you don't use tracking.
         tracking: {
           username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
@@ -100,6 +115,18 @@ module.exports = defineConfig({
               clientId: process.env.MATKAHUOLTO_CLIENT_ID,
               clientSecret: process.env.MATKAHUOLTO_CLIENT_SECRET,
               environment: process.env.MATKAHUOLTO_ENVIRONMENT, // "test" or "production"
+              // Optional: remove if you book shipments in Matkahuolto's own service.
+              booking: {
+                customerNumber: process.env.MATKAHUOLTO_CUSTOMER_NUMBER,
+                sender: {
+                  name: "Example Shop Oy",
+                  streetAddress: "Example Street 1",
+                  postalCode: "00100",
+                  city: "Helsinki",
+                  phone: "+358 40 000 0000",
+                },
+                weightUnit: "g", // the unit of your product variants' weights
+              },
               // Optional: remove if you don't use tracking.
               tracking: {
                 username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
@@ -124,6 +151,13 @@ stock location in the Medusa admin before creating shipping options with it.
 | `clientId` | Yes | Your Matkahuolto API client ID. |
 | `clientSecret` | Yes | Your Matkahuolto API client secret. |
 | `environment` | Yes | `"test"` or `"production"`: which Matkahuolto servers to use, the sandbox or the live API. There is no default, so live parcels are never booked by accident. |
+| `booking.customerNumber` | For booking | Your Matkahuolto customer number. Shipments are booked and paid for under it. Leave `booking` out to book shipments in Matkahuolto's own service instead. |
+| `booking.sender.name` | For booking | Sender name printed on labels. |
+| `booking.sender.streetAddress`, `.postalCode`, `.city` | For booking | Sender address. |
+| `booking.sender.country` | No | Two-letter country code. Defaults to `FI`. |
+| `booking.sender.phone`, `.email` | No | Sender contact details given to Matkahuolto. |
+| `booking.weightUnit` | For booking | `"g"` or `"kg"`: the unit your product variants' weights are in. Medusa does not fix one. |
+| `booking.labelSize` | No | `"PDF_10x15"` (100 × 150 mm, default) or `"PDF_A5"`. |
 | `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
 | `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
 
@@ -197,12 +231,96 @@ hours on the shipping method; other keys in `data` are dropped. An unknown id is
 Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
 to try again. The admin shows the pickup point on the order page.
 
-### Fulfilling orders
+### Booking shipments
 
-Creating a fulfillment records it in Medusa only: the plugin does not book the shipment with
-Matkahuolto yet. Book it in Matkahuolto's own service, then add the tracking number to the
-fulfillment in the Medusa admin when you mark it shipped. Cancelling a fulfillment does not
-contact Matkahuolto either.
+With the `booking` options set, creating a fulfillment for an order books a pickup-point parcel
+with Matkahuolto, to the pickup point the customer chose. The sender is the one in the options;
+the receiver is the order's shipping address, with the order's email. The order's display id is
+the sender's reference. The shipment number becomes the fulfillment's tracking number, and the
+admin order page lists the order's shipments with a **Download label** button.
+
+Each fulfillment is one parcel, weighing the sum of its items. Medusa refuses the fulfillment,
+and nothing is booked, if:
+
+- an item has no weight (see [Weights](#weights));
+- the order has no Matkahuolto pickup point;
+- Matkahuolto refuses the shipment: the message says why, e.g. the parcel is too heavy.
+
+If Matkahuolto does not answer the booking, the fulfillment is not created, but the shipment may
+have been booked: check Matkahuolto's service before trying again.
+
+Without `booking`, creating a fulfillment records it in Medusa only. Book the shipment in
+Matkahuolto's own service and add its tracking number when you mark the fulfillment shipped.
+
+#### Weights
+
+Matkahuolto needs every parcel's weight. Medusa gives fulfillment providers the weight of each
+item's **product variant** only: a weight set on the product itself is not used. Set a weight on
+every variant you ship, in the unit given in `booking.weightUnit`. A fulfillment with an item
+that has no variant weight is refused with a message naming the products, so it can be fixed
+before anything is booked.
+
+#### Labels
+
+Matkahuolto returns the label once, with the booking. The plugin stores it as a private PDF with
+Medusa's File Module and gives it to admin users through
+`GET /admin/matkahuolto/fulfillments/:id/label`, which returns a download URL.
+
+- Configure a File Module provider that keeps private files private, such as the S3 provider.
+  Medusa's default local provider, meant for development, serves every file publicly under
+  `/static`.
+- The label is stored by a handler on Medusa's `createOrderFulfillmentWorkflow`
+  `fulfillmentCreated` hook. Medusa allows one handler per hook, so your project can't add its
+  own handler to that hook.
+- Labels are stored for fulfillments created from an order, as in the Medusa admin.
+
+#### Cancelling
+
+Cancelling a fulfillment in Medusa deletes the shipment in Matkahuolto. If Matkahuolto does not
+delete it, for example because the parcel is already on its way, the cancel is refused and the
+fulfillment stays as it is. A shipment deleted in Matkahuolto's own service first can't be
+deleted again, so its fulfillment can't be cancelled in Medusa either.
+
+## Known limitations
+
+Booking and labels:
+
+- Only pickup-point parcels can be booked. The other shipping methods in [Features](#features)
+  are not supported yet.
+- Each fulfillment is booked as one parcel, weighing the sum of its items. Multi-parcel
+  shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
+- A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
+  be cancelled in Medusa. Cancel fulfillments in Medusa rather than in Matkahuolto's service.
+- If Matkahuolto does not answer a booking, the fulfillment is not created, but the shipment may
+  still have been booked. Check Matkahuolto's service before trying again, so it isn't booked twice.
+- Matkahuolto returns the label only once, in its reply to the booking, and has no way to fetch it
+  again. If the stored file is lost, cancel the fulfillment and create a new one.
+- Labels are stored only for fulfillments created from an order, as in the Medusa admin.
+- The plugin uses the handler slot of Medusa's `createOrderFulfillmentWorkflow`
+  `fulfillmentCreated` hook, so your project can't add its own handler to that hook.
+- With Medusa's default local File Module provider, labels are served publicly under `/static`.
+  Use a provider that keeps private files private, such as S3, in production.
+
+Checkout and pickup points:
+
+- Shipping prices are not calculated by the plugin: give the shipping option a flat rate. The
+  Medusa admin still offers the "Calculated" price type for the provider; don't choose it.
+- Medusa's store API does not return a shipping method's data on the cart, so the cart does not
+  show the saved pickup point. A storefront that shows the customer's choice at checkout has to
+  keep it itself, e.g. from the search result.
+- An address Matkahuolto can't find is recognised by the wording of Matkahuolto's error message,
+  because its API answers such searches with a server error. If Matkahuolto changes the wording,
+  those searches return `503` instead of an empty list.
+- Shipping methods added outside the storefront's cart flow, such as on draft orders, don't go
+  through the pickup-point check, so they have no pickup point and can't be booked.
+
+Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in production:
+
+- The `no_lockers` filter also returns parcel lockers. The plugin sends the filter as Matkahuolto
+  documents it.
+- Some pickup points are not printed on the label, though the shipment is booked to them.
+- An unknown pickup-point id is accepted in a booking without an error. The plugin checks the id
+  at checkout, so this only matters if the pickup point closes after the order.
 
 ## Local development
 
@@ -250,11 +368,11 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, the Matkahuolto API client (access tokens) and the pickup-point search |
-| `src/api` | Store API routes: pickup-point search |
+| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search and shipment booking |
+| `src/api` | Store API routes (pickup-point search) and admin API routes (label download) |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
-| `src/workflows` | Workflows exported by the plugin |
-| `src/admin` | Admin widgets: the order's pickup point and its opening hours |
+| `src/workflows` | Workflows and the workflow hook that stores labels |
+| `src/admin` | Admin widgets: the order's pickup point, its opening hours and its shipments |
 | `src/modules`, `src/links`, `src/subscribers` | Data models, module links, event subscribers |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 
