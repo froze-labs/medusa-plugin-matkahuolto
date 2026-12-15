@@ -66,7 +66,14 @@ function deps(record: Record<string, unknown> | undefined, overrides: Partial<Re
     stored.set(f.id, f.data)
   }
   const d = {
-    query: { graph: jest.fn().mockResolvedValue({ data: record ? [record] : [] }) },
+    // Medusa can't load an order's items through a return, so the order is read on its own.
+    query: {
+      graph: jest.fn(async ({ entity }: { entity: string }) => {
+        if (!record) return { data: [] }
+        const { order, ...ret } = record as Record<string, unknown>
+        return { data: entity === "return" ? [ret] : entity === "order" && order ? [order] : [] }
+      }),
+    },
     fulfillments: {
       retrieveFulfillment: jest.fn(async (id: string) => ({ id, data: stored.get(id) ?? null })),
       updateFulfillment: jest.fn(async (id: string, { data }: { data: Record<string, unknown> }) => {

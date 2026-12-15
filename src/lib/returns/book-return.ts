@@ -59,14 +59,18 @@ const RETURN_FIELDS = [
   "fulfillments.data",
   "fulfillments.canceled_at",
   "fulfillments.delivery_address.*",
-  "order.id",
-  "order.display_id",
-  "order.email",
-  "order.shipping_address.*",
-  "order.items.id",
-  "order.items.title",
-  "order.items.product_title",
-  "order.items.variant.weight",
+]
+
+// Read on its own: Medusa fails to load an order's items through a return.
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "email",
+  "shipping_address.*",
+  "items.id",
+  "items.title",
+  "items.product_title",
+  "items.variant.weight",
 ]
 
 type Address = {
@@ -128,6 +132,10 @@ export async function bookReturn(returnId: string, deps: ReturnBookingDeps): Pro
   const record = data[0] as ReturnRecord | undefined
   const ours = (record?.fulfillments ?? []).filter((f) => MATKAHUOLTO_PROVIDER.test(f.provider_id ?? ""))
   if (!record || ours.length === 0) return null
+  if (!ours.some((f) => !f.canceled_at && waiting(f.data))) return []
+
+  const { data: orders } = await deps.query.graph({ entity: "order", fields: ORDER_FIELDS, filters: { id: record.order_id } })
+  record.order = (orders[0] as ReturnRecord["order"]) ?? null
 
   const results: ReturnBooking[] = []
   for (const fulfillment of ours) {
