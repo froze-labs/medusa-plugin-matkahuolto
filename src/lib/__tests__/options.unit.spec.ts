@@ -1,5 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
-import { parseMatkahuoltoOptions } from "../options"
+import { customerReturnsAllowed, parseMatkahuoltoOptions } from "../options"
 
 const valid = { clientId: "fake-client-id", clientSecret: "fake-client-secret", environment: "test" }
 
@@ -175,6 +175,30 @@ describe("parseMatkahuoltoOptions", () => {
     it("rejects unknown booking options", () => {
       expect(parseError({ ...valid, booking: { ...booking, payer: "x" } }).message).toContain(
         "booking.payer: unknown option"
+      )
+    })
+  })
+
+  describe("returns", () => {
+    it("is optional, and customers can't start returns when it is left out", () => {
+      expect(parseMatkahuoltoOptions(valid).returns).toBeUndefined()
+      expect(customerReturnsAllowed(parseMatkahuoltoOptions(valid))).toBe(false)
+    })
+
+    it("lets customers start returns when allowCustomerReturns is true", () => {
+      const options = parseMatkahuoltoOptions({ ...valid, returns: { allowCustomerReturns: true } })
+      expect(options.returns).toEqual({ allowCustomerReturns: true })
+      expect(customerReturnsAllowed(options)).toBe(true)
+    })
+
+    it("defaults allowCustomerReturns to false", () => {
+      expect(parseMatkahuoltoOptions({ ...valid, returns: {} }).returns).toEqual({ allowCustomerReturns: false })
+    })
+
+    it("rejects unknown return options and a wrongly typed allowCustomerReturns", () => {
+      expect(parseError({ ...valid, returns: { foo: 1 } }).message).toContain("returns.foo: unknown option")
+      expect(parseError({ ...valid, returns: { allowCustomerReturns: "yes" } }).message).toContain(
+        "returns.allowCustomerReturns: must be a boolean"
       )
     })
   })

@@ -53,10 +53,25 @@ const optionsSchema = z.strictObject({
     })
     .optional(),
   booking: bookingSchema.optional(),
+  /** How customers return items through Matkahuolto. */
+  returns: z
+    .strictObject({
+      /**
+       * Whether customers may start Matkahuolto returns themselves in the storefront. Off by
+       * default: every return parcel is billed to the shop.
+       */
+      allowCustomerReturns: z.boolean().default(false),
+    })
+    .optional(),
 })
 
 export type MatkahuoltoOptions = z.infer<typeof optionsSchema>
 export type BookingOptions = NonNullable<MatkahuoltoOptions["booking"]>
+
+/** Whether customers may start Matkahuolto returns in the storefront. */
+export function customerReturnsAllowed(options: MatkahuoltoOptions): boolean {
+  return options.returns?.allowCustomerReturns === true
+}
 
 /**
  * Validates the plugin's options. Throws a MedusaError (INVALID_DATA) that names every problem
@@ -100,6 +115,8 @@ const expectedTypes: Record<string, string> = {
   "booking.sender.email": "a string",
   "booking.weightUnit": "a string",
   "booking.labelSize": "a string",
+  returns: "an object",
+  "returns.allowCustomerReturns": "a boolean",
 }
 
 function describeIssue(issue: z.core.$ZodIssue, input: unknown): string {
