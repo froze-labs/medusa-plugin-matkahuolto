@@ -4,25 +4,9 @@ import { Fragment, useState } from "react"
 import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
 import { adminFetch } from "../lib/api"
+import { openLabel } from "../lib/open-label"
 import { pickupPointsFromOrder, shipmentsFromOrder } from "../lib/pickup-point"
 import { orderServices } from "../lib/services"
-
-/**
- * Opens a fulfillment's label. The tab is opened before the request, so browsers don't block it
- * as a pop-up, and then sent to the short-lived download link.
- */
-async function openLabel(fulfillmentId: string) {
-  const tab = window.open("", "_blank")
-  try {
-    const body = await adminFetch(`/admin/matkahuolto/fulfillments/${fulfillmentId}/label`)
-    if (typeof body.url !== "string") throw new Error("The label could not be loaded")
-    if (tab) tab.location.href = body.url
-    else window.location.href = body.url
-  } catch (error) {
-    tab?.close()
-    toast.error(error instanceof Error ? error.message : "The label could not be loaded")
-  }
-}
 
 const labels = (codes: string[]) => (codes.length > 0 ? codes.map(serviceLabel).join(", ") : "None")
 
