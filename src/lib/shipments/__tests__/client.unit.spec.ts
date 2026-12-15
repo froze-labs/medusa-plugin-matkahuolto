@@ -108,9 +108,10 @@ describe("ShipmentClient.book", () => {
     await expect(client(reply).client.book(request)).resolves.toMatchObject({ label: null })
   })
 
-  it("returns the activation code Matkahuolto gives for a return parcel", async () => {
+  it("returns the activation code Matkahuolto gives for a return parcel, as text", async () => {
+    // The sandbox sends the code as a number.
     const reply = booked()
-    reply.body = reply.body.replace('"activationCode":null', '"activationCode":"1234567"')
+    reply.body = reply.body.replace('"activationCode":null', '"activationCode":1234567')
     await expect(client(reply).client.book(request)).resolves.toMatchObject({ activationCode: "1234567" })
   })
 })

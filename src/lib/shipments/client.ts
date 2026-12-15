@@ -60,7 +60,10 @@ export class ShipmentClient {
       return {
         shipmentNumber: shipment.shipmentNumber,
         parcelNumbers: (shipment.parcels ?? []).map((parcel) => parcel.parcelNumber).filter(isText),
-        activationCode: isText(shipment.activationCode) ? shipment.activationCode : null,
+        activationCode:
+          typeof shipment.activationCode === "number" || isText(shipment.activationCode)
+            ? String(shipment.activationCode)
+            : null,
         label: isText(reply.shipmentPdf)
           ? { fileName: reply.pdfName || `${shipment.shipmentNumber}.pdf`, base64: reply.shipmentPdf }
           : null,
@@ -108,7 +111,7 @@ type Reply = {
   correlationId?: string
   shipments?: {
     shipmentNumber?: string | null
-    activationCode?: string | null
+    activationCode?: string | number | null
     requestStatus?: { status?: string; description?: string }
     parcels?: { parcelNumber?: string }[]
   }[]
