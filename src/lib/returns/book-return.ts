@@ -169,7 +169,7 @@ async function bookOne(
     shipment = await deps.shipments.book(
       buildReturnRequest({
         booking,
-        customer: customerOf(record),
+        customer: returnSender(record.order),
         shop: shopAddress(fulfillment.delivery_address, booking),
         reference: record.order?.display_id == null ? "" : String(record.order.display_id),
         weightKg: shipmentWeightKg(
@@ -231,8 +231,10 @@ function withoutBookingState(data: Data): Data {
 }
 
 /** The customer, from the order's shipping address: Matkahuolto needs the sender's address. */
-function customerOf(record: ReturnRecord): Receiver {
-  const address = record.order?.shipping_address
+export function returnSender(
+  order: { email?: string | null; shipping_address?: Address | null } | null | undefined
+): Receiver {
+  const address = order?.shipping_address
   if (!address?.address_1 || !address.postal_code || !address.city) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
@@ -242,7 +244,7 @@ function customerOf(record: ReturnRecord): Receiver {
   return {
     name: [address.first_name, address.last_name].filter(Boolean).join(" ").trim() || address.company || "",
     phone: address.phone ?? undefined,
-    email: record.order?.email ?? undefined,
+    email: order?.email ?? undefined,
     address: {
       street: [address.address_1, address.address_2].filter(Boolean).join(" "),
       postalCode: address.postal_code,

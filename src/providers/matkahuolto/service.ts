@@ -1,4 +1,5 @@
 import { savedServices } from "../../lib/additional-services"
+import { RETURN_PARCEL_OPTION } from "../../lib/returns/return-option"
 import {
   AbstractFulfillmentProviderService,
   MedusaError,
@@ -30,7 +31,7 @@ type InjectedDependencies = {
 export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
 export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
-export const RETURN_PARCEL = "return_parcel"
+export const RETURN_PARCEL = RETURN_PARCEL_OPTION
 
 /**
  * Matkahuolto fulfillment provider. Offers a pickup-point parcel option, checks the customer's
