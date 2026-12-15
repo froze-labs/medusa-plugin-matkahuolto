@@ -37,4 +37,20 @@ describe("GET /admin/matkahuolto/orders/:id/returns", () => {
       ],
     })
   })
+
+  it("shows a claim's or exchange's waiting parcel as not supported, as it will never be booked", async () => {
+    const { req, res } = request([
+      {
+        id: "ret_3",
+        claim_id: "claim_1",
+        fulfillments: [{ id: "ful_4", provider_id: "matkahuolto_matkahuolto", canceled_at: null, data: { matkahuolto_return: { status: "pending" } } }],
+      },
+    ])
+
+    await GET(req, res)
+
+    expect(res.json).toHaveBeenCalledWith({
+      returns: [{ return_id: "ret_3", fulfillment_id: "ful_4", status: "not_supported", has_label: false, canceled: false }],
+    })
+  })
 })
