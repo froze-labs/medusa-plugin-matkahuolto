@@ -30,6 +30,7 @@ type InjectedDependencies = {
 export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
 export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
+export const RETURN_PARCEL = "return_parcel"
 
 /**
  * Matkahuolto fulfillment provider. Offers a pickup-point parcel option, checks the customer's
@@ -60,11 +61,14 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
-    return [{ id: PICKUP_POINT_PARCEL, name: "Matkahuolto pickup-point parcel" }]
+    return [
+      { id: PICKUP_POINT_PARCEL, name: "Matkahuolto pickup-point parcel" },
+      { id: RETURN_PARCEL, name: "Matkahuolto return parcel", is_return: true },
+    ]
   }
 
   async validateOption(data: Record<string, unknown>): Promise<boolean> {
-    return data.id === PICKUP_POINT_PARCEL
+    return data.id === PICKUP_POINT_PARCEL || data.id === RETURN_PARCEL
   }
 
   /**
@@ -203,10 +207,25 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     return {}
   }
 
-  async createReturnFulfillment(
-    _fulfillment: Record<string, unknown>
-  ): Promise<CreateFulfillmentResult> {
-    throw notImplemented("createReturnFulfillment")
+  /**
+   * Medusa gives a return fulfillment no order or customer, which Matkahuolto needs, so the parcel
+   * is not booked here: it is marked pending and booked by the plugin's `order.return_requested`
+   * subscriber once the return exists. Without the plugin's `booking` options, the return is only
+   * recorded in Medusa.
+   */
+  async createReturnFulfillment(fulfillment: Record<string, unknown>): Promise<CreateFulfillmentResult> {
+    const option = fulfillment.shipping_option as { data?: Record<string, unknown> | null } | undefined
+    if (option?.data?.id !== RETURN_PARCEL) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Returns through Matkahuolto need a return shipping option that uses the " +
+          '"Matkahuolto return parcel" fulfillment option'
+      )
+    }
+    if (!this.options_.booking) {
+      return { data: { booked_with_matkahuolto: false }, labels: [] }
+    }
+    return { data: { matkahuolto_return: { status: "pending" } }, labels: [] }
   }
 
   async getFulfillmentDocuments(_data: Record<string, unknown>): Promise<never[]> {
