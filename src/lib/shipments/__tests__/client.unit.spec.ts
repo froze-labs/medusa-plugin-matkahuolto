@@ -59,6 +59,7 @@ describe("ShipmentClient.book", () => {
     await expect(c.book(request)).resolves.toEqual({
       shipmentNumber: "MH000000001FI",
       parcelNumbers: ["MH000000001FI"],
+      activationCode: null,
       label: { fileName: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
     })
     expect(api.post).toHaveBeenCalledWith("/shipments", request, { timeoutMs: 60_000 })
@@ -105,6 +106,12 @@ describe("ShipmentClient.book", () => {
     const reply = booked()
     reply.body = reply.body.replace('"shipmentPdf":"JVBERi0xLjQK"', '"shipmentPdf":null')
     await expect(client(reply).client.book(request)).resolves.toMatchObject({ label: null })
+  })
+
+  it("returns the activation code Matkahuolto gives for a return parcel", async () => {
+    const reply = booked()
+    reply.body = reply.body.replace('"activationCode":null', '"activationCode":"1234567"')
+    await expect(client(reply).client.book(request)).resolves.toMatchObject({ activationCode: "1234567" })
   })
 })
 
