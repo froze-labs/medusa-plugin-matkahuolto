@@ -401,7 +401,7 @@ your storefront needs more, add your own middleware on the route.
 
 `returns.allowCustomerReturns` decides whether customers may start Matkahuolto returns in the
 storefront. When it is `false` (the default), `POST /store/returns` with a Matkahuolto return
-parcel option is refused with `403` and the message "This shop doesn't accept returns through
+parcel option is refused with `400` (type `not_allowed`) and the message "This shop doesn't accept returns through
 Matkahuolto in the storefront. Please contact the shop.". Admin users can always create returns.
 Also make the return shipping option unavailable in the store, so customers don't see an option
 they can't use.
