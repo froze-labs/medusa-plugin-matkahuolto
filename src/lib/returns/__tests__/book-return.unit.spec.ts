@@ -59,6 +59,18 @@ const booked = {
   label: { fileName: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
 }
 
+function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...target }
+  for (const [key, value] of Object.entries(source)) {
+    const current = out[key]
+    out[key] =
+      value && typeof value === "object" && !Array.isArray(value) && current && typeof current === "object" && !Array.isArray(current)
+        ? deepMerge(current as Record<string, unknown>, value as Record<string, unknown>)
+        : value
+  }
+  return out
+}
+
 function deps(record: Record<string, unknown> | undefined, overrides: Partial<ReturnBookingDeps> = {}) {
   // What the fulfillment module holds: updates are kept so a re-read inside the lock sees them.
   const stored = new Map<string, Record<string, unknown>>()
@@ -76,9 +88,11 @@ function deps(record: Record<string, unknown> | undefined, overrides: Partial<Re
     },
     fulfillments: {
       retrieveFulfillment: jest.fn(async (id: string) => ({ id, data: stored.get(id) ?? null })),
+      // Medusa merges JSON objects on update: a key left out keeps its old value.
       updateFulfillment: jest.fn(async (id: string, { data }: { data: Record<string, unknown> }) => {
-        stored.set(id, data)
-        return { id, data }
+        const merged = deepMerge(stored.get(id) ?? {}, data)
+        stored.set(id, merged)
+        return { id, data: merged }
       }),
     },
     files: { createFiles: jest.fn().mockResolvedValue({ id: "file_1" }) },
@@ -120,7 +134,7 @@ describe("bookReturn", () => {
 
     expect(mocks.files.createFiles).toHaveBeenCalledWith(expect.objectContaining({ access: "private", content: "JVBERi0xLjQK" }))
     expect(stored.get("ful_1")).toEqual({
-      matkahuolto_return: { status: "booked" },
+      matkahuolto_return: { status: "booked", error: null },
       matkahuolto: {
         shipment_number: "MH000000001FI",
         parcel_numbers: ["MH000000001FI"],
@@ -154,6 +168,14 @@ describe("bookReturn", () => {
 
     await expect(bookReturn("ret_1", d)).resolves.toEqual([{ fulfillment_id: "ful_1", status: "booked" }])
     expect(mocks.shipments.book).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the reason of an earlier failure once the parcel is booked", async () => {
+    const { deps: d, stored } = deps(returnRecord({}, { data: { matkahuolto_return: { status: "failed", error: "x" } } }))
+
+    await bookReturn("ret_1", d)
+
+    expect(stored.get("ful_1")?.matkahuolto_return).toEqual({ status: "booked", error: null })
   })
 
   it.each([

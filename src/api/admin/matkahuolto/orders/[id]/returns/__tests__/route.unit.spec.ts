@@ -18,6 +18,7 @@ describe("GET /admin/matkahuolto/orders/:id/returns", () => {
             id: "ful_1",
             provider_id: "matkahuolto_matkahuolto",
             canceled_at: null,
+            created_at: "2026-12-15T11:00:00.000Z",
             data: { matkahuolto_return: { status: "booked" }, matkahuolto: { shipment_number: "MH1", activation_code: "7654321", label_file_id: "file_1" } },
           },
           { id: "ful_2", provider_id: "matkahuolto_matkahuolto", canceled_at: "2026-12-15", data: { matkahuolto_return: { status: "failed", error: "x" } } },
@@ -32,7 +33,7 @@ describe("GET /admin/matkahuolto/orders/:id/returns", () => {
     expect(graph).toHaveBeenCalledWith(expect.objectContaining({ entity: "return", filters: { order_id: "order_1" } }))
     expect(res.json).toHaveBeenCalledWith({
       returns: [
-        { return_id: "ret_1", fulfillment_id: "ful_1", status: "booked", shipment_number: "MH1", activation_code: "7654321", has_label: true, canceled: false },
+        { return_id: "ret_1", fulfillment_id: "ful_1", status: "booked", shipment_number: "MH1", activation_code: "7654321", has_label: true, canceled: false, created_at: "2026-12-15T11:00:00.000Z" },
         { return_id: "ret_1", fulfillment_id: "ful_2", status: "failed", error: "x", has_label: false, canceled: true },
       ],
     })

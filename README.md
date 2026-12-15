@@ -351,8 +351,9 @@ The admin order page has a **Matkahuolto returns** section listing each return p
 state, activation code and shipment number, and:
 
 - **Download label**;
-- **Book again**, when the booking failed, e.g. because Matkahuolto couldn't be reached. The
-  reason is shown;
+- **Book again**, when the booking failed, e.g. because Matkahuolto couldn't be reached (the
+  reason is shown), or when a parcel is still waiting to be booked two minutes after the return
+  was created;
 - **Cancel return parcel**, which deletes the booking in Matkahuolto. Medusa only lets you cancel
   a return once its parcel is cancelled.
 
@@ -443,6 +444,9 @@ Returns:
 - If booking a return parcel fails, the return still exists without one: the order page shows why
   and offers **Book again**. Storefront returns are checked first for missing weights and
   addresses, so those failures reach the customer before the return is created.
+- The plugin locks each return parcel while booking it, so it isn't booked twice. If Medusa's
+  server and worker run as separate processes, configure a shared Locking Module provider, such as
+  Redis or Postgres: Medusa's default in-memory one locks within one process only.
 - A return can't be cancelled in Medusa while its parcel is booked: cancel the parcel first, on
   the order page.
 - `GET /store/matkahuolto/returns/:id` is protected only by the return's id, as Medusa's own

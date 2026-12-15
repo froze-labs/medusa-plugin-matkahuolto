@@ -167,7 +167,7 @@ async function bookOne(
 
   if (record.claim_id || record.exchange_id) {
     await deps.fulfillments.updateFulfillment(fulfillment.id, {
-      data: { ...current, matkahuolto_return: { status: "not_supported" } },
+      data: { matkahuolto_return: { status: "not_supported", error: null } },
     })
     return { fulfillment_id: fulfillment.id, status: "not_supported" }
   }
@@ -191,15 +191,16 @@ async function bookOne(
     const message = error instanceof Error ? error.message : String(error)
     deps.logger?.error(`Matkahuolto: could not book the return parcel of return ${record.id}: ${message}`)
     await deps.fulfillments.updateFulfillment(fulfillment.id, {
-      data: { ...withoutBookingState(current), matkahuolto_return: { status: "failed", error: message } },
+      data: { matkahuolto_return: { status: "failed", error: message } },
     })
     return { fulfillment_id: fulfillment.id, status: "failed", error: message }
   }
 
   // Saved before the label is moved, so the booking is never lost if storing the label fails.
+  // Medusa merges the saved JSON, so a key is cleared by writing null, never by leaving it out.
   const bookedData: Data = {
-    ...withoutBookingState(current),
-    matkahuolto_return: { status: "booked" },
+    ...current,
+    matkahuolto_return: { status: "booked", error: null },
     matkahuolto: {
       shipment_number: shipment.shipmentNumber,
       parcel_numbers: shipment.parcelNumbers,
@@ -231,11 +232,6 @@ async function bookOne(
     },
   })
   return { fulfillment_id: fulfillment.id, status: "booked" }
-}
-
-function withoutBookingState(data: Data): Data {
-  const { matkahuolto_return: _state, ...rest } = data
-  return rest
 }
 
 /** The customer, from the order's shipping address: Matkahuolto needs the sender's address. */

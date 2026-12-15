@@ -8,13 +8,25 @@ export type ReturnParcelEntry = {
   activation_code?: string
   has_label: boolean
   canceled: boolean
+  created_at?: string
 }
 
+/**
+ * How long a new return parcel may take to book. Booking waits up to a minute for Matkahuolto and
+ * may run in another process (Medusa's worker), so "Book again" before then could book twice.
+ */
+const BOOKING_GRACE_MS = 2 * 60 * 1000
+
 /** What the merchant can do with a return parcel on the order page. */
-export function returnActions(entry: ReturnParcelEntry): { canBookAgain: boolean; canCancel: boolean; canDownload: boolean } {
+export function returnActions(
+  entry: ReturnParcelEntry,
+  now: Date = new Date()
+): { canBookAgain: boolean; canCancel: boolean; canDownload: boolean } {
   if (entry.canceled) return { canBookAgain: false, canCancel: false, canDownload: false }
+  const created = entry.created_at ? Date.parse(entry.created_at) : NaN
+  const stuck = entry.status === "pending" && !Number.isNaN(created) && now.getTime() - created > BOOKING_GRACE_MS
   return {
-    canBookAgain: entry.status === "pending" || entry.status === "failed",
+    canBookAgain: entry.status === "failed" || stuck,
     canCancel: true,
     canDownload: entry.status === "booked" && entry.has_label,
   }
