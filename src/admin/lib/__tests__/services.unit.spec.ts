@@ -86,6 +86,14 @@ describe("servicesForOption", () => {
     expect(servicesForOption({ id: "business_parcel" })).toEqual(["EK", "IR18", "IR20"])
   })
 
+  it("offers no services for international options", () => {
+    expect(servicesForOption({ id: "international_pickup_point_parcel" })).toEqual([])
+  })
+
+  it("offers XXS options all services but extended storage", () => {
+    expect(servicesForOption({ id: "xxs_letterbox" })).toEqual(["EK", "IR18", "IR20"])
+  })
+
   it("offers every service for pickup-point parcels", () => {
     expect(servicesForOption({ id: "pickup_point_parcel" })).toContain("SP1")
   })
