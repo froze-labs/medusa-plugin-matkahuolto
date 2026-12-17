@@ -107,10 +107,30 @@ describe("checkMultiParcelRequest", () => {
   const box = { weight_kg: 1, length_cm: 30, width_cm: 20, height_cm: 15 }
   const body = (items: { id: string; quantity: number }[]) => ({ location_id: "sloc_1", items, parcels: [box, box] })
 
-  it("accepts items waiting to be fulfilled", async () => {
-    await expect(checkMultiParcelRequest("order_1", body([{ id: "a", quantity: 2 }]), deps(order([item("a")])))).resolves.toEqual(
-      body([{ id: "a", quantity: 2 }])
-    )
+  it("accepts items waiting to be fulfilled, naming the Matkahuolto shipping option", async () => {
+    await expect(checkMultiParcelRequest("order_1", body([{ id: "a", quantity: 2 }]), deps(order([item("a")])))).resolves.toEqual({
+      ...body([{ id: "a", quantity: 2 }]),
+      shipping_option_id: "so_1",
+    })
+  })
+
+  it("uses the Matkahuolto method when another method comes first", async () => {
+    const manual = { id: "so_manual", provider_id: "manual_manual", shipping_profile_id: "sp_2", data: {} }
+    const twoMethods = {
+      ...order([item("a")]),
+      shipping_methods: [
+        { id: "sm_0", shipping_option_id: "so_manual", data: {} },
+        { id: "sm_1", shipping_option_id: "so_1", data: { matkahuolto_product: "home_parcel" } },
+      ],
+    }
+    const result = await checkMultiParcelRequest("order_1", body([{ id: "a", quantity: 2 }]), deps(twoMethods, [manual as unknown as typeof option, option]))
+    expect(result.shipping_option_id).toBe("so_1")
+  })
+
+  it("refuses a stock location the shipping option doesn't ship from", async () => {
+    await expect(
+      checkMultiParcelRequest("order_1", { ...body([{ id: "a", quantity: 1 }]), location_id: "sloc_other" }, deps(order([item("a")])))
+    ).rejects.toThrow("Matkahuolto home delivery doesn't ship from that stock location")
   })
 
   it("refuses one parcel", async () => {

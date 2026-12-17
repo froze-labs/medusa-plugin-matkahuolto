@@ -51,6 +51,10 @@ type Deps = { query: GraphQuery; weightUnit: BookingOptions["weightUnit"] }
  * from, and whether the shipment can be sent in several parcels at all.
  */
 export async function prepareMultiParcel(orderId: string, deps: Deps): Promise<MultiParcelPreparation> {
+  return (await prepare(orderId, deps)).preparation
+}
+
+async function prepare(orderId: string, deps: Deps): Promise<{ preparation: MultiParcelPreparation; shippingOptionId: string }> {
   const { data: orders } = await deps.query.graph({
     entity: "order",
     fields: [
@@ -117,10 +121,13 @@ export async function prepareMultiParcel(orderId: string, deps: Deps): Promise<M
   else if (items.length === 0) reason = "Nothing in this order is waiting to be fulfilled"
 
   return {
-    multi_parcel: reason ? { available: false, reason } : { available: true },
-    product_name: info?.name ?? "",
-    locations: location ? [{ id: location.id, name: location.name || location.id }] : [],
-    items,
+    preparation: {
+      multi_parcel: reason ? { available: false, reason } : { available: true },
+      product_name: info?.name ?? "",
+      locations: location ? [{ id: location.id, name: location.name || location.id }] : [],
+      items,
+    },
+    shippingOptionId: method.shipping_option_id!,
   }
 }
 
@@ -131,6 +138,8 @@ const requestSchema = z.object({
 })
 
 export type MultiParcelRequest = {
+  /** The order's Matkahuolto shipping option, which the fulfillment must use. */
+  shipping_option_id: string
   location_id: string
   items: { id: string; quantity: number }[]
   parcels: ParcelInput[]
@@ -147,10 +156,16 @@ export async function checkMultiParcelRequest(orderId: string, body: unknown, de
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
     throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid request: ${problems.join("; ")}`)
   }
-  const preparation = await prepareMultiParcel(orderId, deps)
+  const { preparation, shippingOptionId } = await prepare(orderId, deps)
   const { reason } = preparation.multi_parcel
   if (reason && reason !== "Nothing in this order is waiting to be fulfilled") {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, reason)
+  }
+  if (!preparation.locations.some((location) => location.id === parsed.data.location_id)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `${preparation.product_name} doesn't ship from that stock location`
+    )
   }
   const waiting = new Map(preparation.items.map((item) => [item.id, item]))
   for (const { id, quantity } of parsed.data.items) {
@@ -168,5 +183,5 @@ export async function checkMultiParcelRequest(orderId: string, body: unknown, de
       )
     }
   }
-  return parsed.data
+  return { ...parsed.data, shipping_option_id: shippingOptionId }
 }

@@ -38,6 +38,8 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       location_id: request.location_id,
       items: request.items,
       created_by: req.auth_context?.actor_id,
+      // Medusa otherwise takes the order's first shipping method, which may not be Matkahuolto's.
+      shipping_option_id: request.shipping_option_id,
       additional_data: { matkahuolto_parcels: request.parcels },
     },
   })

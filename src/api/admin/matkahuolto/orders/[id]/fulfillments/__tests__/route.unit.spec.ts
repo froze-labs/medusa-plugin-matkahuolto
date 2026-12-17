@@ -47,7 +47,7 @@ describe("multi-parcel fulfillment route", () => {
 
   it("checks the request, refreshes dangerous goods, then creates the fulfillment with the parcels", async () => {
     const calls: string[] = []
-    ;(checkMultiParcelRequest as jest.Mock).mockImplementation(async () => (calls.push("check"), body))
+    ;(checkMultiParcelRequest as jest.Mock).mockImplementation(async () => (calls.push("check"), { ...body, shipping_option_id: "so_1" }))
     ;(refreshOrderDangerousGoods as jest.Mock).mockImplementation(async () => (calls.push("refresh"), {}))
     run.mockImplementation(async () => (calls.push("run"), { result: { id: "ful_1" } }))
     const res = response()
@@ -62,6 +62,7 @@ describe("multi-parcel fulfillment route", () => {
         location_id: "sloc_1",
         items: [{ id: "a", quantity: 2 }],
         created_by: "user_1",
+        shipping_option_id: "so_1",
         additional_data: { matkahuolto_parcels: [box, box] },
       },
     })
