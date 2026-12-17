@@ -2,7 +2,7 @@ import { model } from "@medusajs/framework/utils"
 
 /** One Matkahuolto tracking event of an outgoing shipment. */
 const TrackingEvent = model
-  .define("matkahuolto_tracking_event", {
+  .define({ name: "TrackingEvent", tableName: "matkahuolto_tracking_event" }, {
     id: model.id({ prefix: "mhtev" }).primaryKey(),
     fulfillment_id: model.text(),
     shipment_number: model.text(),

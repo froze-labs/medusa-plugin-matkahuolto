@@ -597,7 +597,7 @@ export const config: SubscriberConfig = { event: "matkahuolto.shipment_ready_for
 ```
 
 The events are stored in the plugin's own tables. A read-only link makes a fulfillment's events
-available to `query.graph` as `matkahuolto_tracking_events`.
+available to `query.graph` as `tracking_events`.
 
 ## Known limitations
 

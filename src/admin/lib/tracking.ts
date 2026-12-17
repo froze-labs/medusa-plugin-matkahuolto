@@ -55,3 +55,8 @@ export function trackingBadgeColor(status: TrackingStatus | null): "green" | "bl
       return "grey"
   }
 }
+
+/** The shipments to show: a cancelled fulfillment's booking was deleted, so it has nothing to track. */
+export function visibleShipments(shipments: TrackingShipmentEntry[]): TrackingShipmentEntry[] {
+  return shipments.filter((shipment) => !shipment.canceled)
+}

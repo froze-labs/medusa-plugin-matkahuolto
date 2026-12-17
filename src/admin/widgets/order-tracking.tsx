@@ -3,7 +3,7 @@ import type { AdminOrder, DetailWidgetProps } from "@medusajs/framework/types"
 import { useCallback, useEffect, useState } from "react"
 import { Badge, Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { adminFetch } from "../lib/api"
-import { trackingBadgeColor, trackingStatusLabel, type TrackingBody } from "../lib/tracking"
+import { trackingBadgeColor, trackingStatusLabel, visibleShipments, type TrackingBody } from "../lib/tracking"
 
 /** The order's Matkahuolto shipments with their tracking events, and "Check now". */
 const OrderTrackingWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
@@ -34,7 +34,8 @@ const OrderTrackingWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => 
     }
   }
 
-  if (!body || body.shipments.length === 0) return null
+  const shipments = body ? visibleShipments(body.shipments) : []
+  if (!body || shipments.length === 0) return null
 
   return (
     <Container className="divide-y p-0">
@@ -52,7 +53,7 @@ const OrderTrackingWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => 
           </Text>
         </div>
       )}
-      {body.shipments.map((shipment) => (
+      {shipments.map((shipment) => (
         <div key={shipment.fulfillment_id} className="flex flex-col gap-y-2 px-6 py-4">
           <div className="flex items-center justify-between gap-x-2">
             <Text size="small" weight="plus" leading="compact">

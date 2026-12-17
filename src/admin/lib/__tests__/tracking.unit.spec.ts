@@ -1,4 +1,4 @@
-import { trackingBadgeColor, trackingStatusLabel } from "../tracking"
+import { trackingBadgeColor, trackingStatusLabel, visibleShipments } from "../tracking"
 
 describe("trackingStatusLabel", () => {
   it.each([
@@ -27,5 +27,21 @@ describe("trackingBadgeColor", () => {
     [null, "grey"],
   ] as const)("colours %s %s", (status, color) => {
     expect(trackingBadgeColor(status)).toBe(color)
+  })
+})
+
+describe("visibleShipments", () => {
+  const entry = (id: string, canceled: boolean) => ({
+    fulfillment_id: id,
+    shipment_number: `MH-${id}`,
+    parcel_count: 1,
+    status: null,
+    delivered: false,
+    canceled,
+    events: [],
+  })
+
+  it("leaves out shipments whose fulfillment was cancelled, as their booking was deleted", () => {
+    expect(visibleShipments([entry("a", false), entry("b", true)]).map((s) => s.fulfillment_id)).toEqual(["a"])
   })
 })
