@@ -12,7 +12,8 @@ Matkahuolto fulfillment plugin for Medusa.
 ### Shipping methods
 
 The plugin books pickup-point parcels with Matkahuolto when a fulfillment is created (see
-[Booking shipments](#booking-shipments)). The other methods are not supported yet.
+[Booking shipments](#booking-shipments)), and return parcels when a return is created (see
+[Returns](#returns)). The other methods are not supported yet.
 
 | Shipping method | Status |
 | --- | --- |
@@ -21,8 +22,9 @@ The plugin books pickup-point parcels with Matkahuolto when a fulfillment is cre
 | Home delivery (Kotijakelu) | ⏳ |
 | Express parcel (Pikapaketti) | ⏳ |
 | XXS parcel and XXS letterbox delivery | ⏳ |
-| Customer return (Asiakaspalautus) | ⏳ |
+| Return parcel from Finland (Asiakaspalautus) | ✅ |
 | International pickup-point and delivery parcels | ⏳ |
+| International customer return | ⏳ |
 
 ### Features
 
@@ -40,7 +42,7 @@ The plugin books pickup-point parcels with Matkahuolto when a fulfillment is cre
 | Labels as PDF (A5 or 100 × 150 mm) | ✅ |
 | Labels for many orders at once | ⏳ |
 | Multi-parcel shipments | ⏳ |
-| Return shipments with a label or an activation code | ⏳ |
+| Return shipments with a label or an activation code | ✅ |
 | Additional services: handle with care, extended storage, age verification | ✅ |
 | Dangerous goods and limited quantity (LQ) | ⏳ |
 | Pickup-point opening hours | ✅ |
@@ -91,6 +93,10 @@ module.exports = defineConfig({
           },
           weightUnit: "g", // the unit of your product variants' weights
         },
+        // Optional: let customers start Matkahuolto returns in the storefront.
+        returns: {
+          allowCustomerReturns: false,
+        },
         // Optional: remove if you don't use tracking.
         tracking: {
           username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
@@ -128,6 +134,10 @@ module.exports = defineConfig({
                 },
                 weightUnit: "g", // the unit of your product variants' weights
               },
+              // Optional: let customers start Matkahuolto returns in the storefront.
+              returns: {
+                allowCustomerReturns: false,
+              },
               // Optional: remove if you don't use tracking.
               tracking: {
                 username: process.env.MATKAHUOLTO_TRACKING_USERNAME,
@@ -159,6 +169,7 @@ stock location in the Medusa admin before creating shipping options with it.
 | `booking.sender.phone`, `.email` | No | Sender contact details given to Matkahuolto. |
 | `booking.weightUnit` | For booking | `"g"` or `"kg"`: the unit your product variants' weights are in. Medusa does not fix one. |
 | `booking.labelSize` | No | `"PDF_10x15"` (100 × 150 mm, default) or `"PDF_A5"`. |
+| `returns.allowCustomerReturns` | No | `true` lets customers start Matkahuolto returns themselves in the storefront. Defaults to `false`: storefront returns that use a Matkahuolto return parcel are refused, and only admin users create them. See [Returns](#returns). |
 | `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
 | `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
 
@@ -173,6 +184,9 @@ values, so credentials do not end up in logs. Unknown options are rejected, so t
 In the Medusa admin, create a shipping option with the `matkahuolto_matkahuolto` provider and its
 **Matkahuolto pickup-point parcel** fulfillment option. Set its price as a flat rate: the plugin
 does not calculate prices.
+
+For returns, create a return shipping option with the same provider and its **Matkahuolto return
+parcel** fulfillment option (see [Returns](#returns)).
 
 ### Storefront: find pickup points
 
@@ -315,6 +329,91 @@ delete it, for example because the parcel is already on its way, the cancel is r
 fulfillment stays as it is. A shipment deleted in Matkahuolto's own service first can't be
 deleted again, so its fulfillment can't be cancelled in Medusa either.
 
+### Returns
+
+With the `booking` options set, the plugin books a Matkahuolto return parcel for every return that
+uses a return shipping option with the **Matkahuolto return parcel** fulfillment option, whether an
+admin user creates the return or the customer does in the storefront. The customer sends the
+parcel, from the order's shipping address; the shop receives it, at the return's stock location,
+and pays for it under `booking.customerNumber`. The parcel weighs the returned items, so they need
+variant weights as for [booking shipments](#weights).
+
+Each return parcel comes with an **activation code** and a **label**. The customer either gives
+the code at a Matkahuolto point, which prints the label there, or prints the label themselves.
+
+The parcel is booked a moment after the return is created, by a subscriber to Medusa's
+`order.return_requested` event: Medusa gives the fulfillment provider no customer details when it
+creates the return, so the plugin can't book it any earlier.
+
+#### On the order page
+
+The admin order page has a **Matkahuolto returns** section listing each return parcel with its
+state, activation code and shipment number, and:
+
+- **Download label**;
+- **Book again**, when the booking failed, e.g. because Matkahuolto couldn't be reached (the
+  reason is shown), or when a parcel is still waiting to be booked two minutes after the return
+  was created;
+- **Cancel return parcel**, which deletes the booking in Matkahuolto. Medusa only lets you cancel
+  a return once its parcel is cancelled.
+
+#### Telling the customer
+
+When a return parcel is booked, the plugin emits `matkahuolto.return_booked`:
+
+```ts
+{
+  order_id: string
+  return_id: string
+  fulfillment_id: string
+  shipment_number: string
+  activation_code: string | null
+}
+```
+
+Subscribe to it to email the customer the code with your notification provider. The event has no
+label link, because label links expire and the label shows the customer's address. Link to your
+storefront's return page instead, which can fetch a fresh one.
+
+#### In the storefront
+
+`GET /store/matkahuolto/returns/:id` gives a return's parcel, for the storefront to show right
+after the customer submits the return:
+
+```json
+{
+  "return_id": "ret_...",
+  "status": "booked",
+  "activation_code": "1234567",
+  "shipment_number": "MH...",
+  "label_url": "https://..."
+}
+```
+
+`status` is `pending` while the parcel is being booked (usually a second or two: poll until it
+changes), `booked`, `failed` (tell the customer to contact the shop; the reason is shown in the
+admin only), `not_supported` or `not_booked` (the return was recorded while `booking` wasn't set).
+`label_url` is a short-lived link. Returns without a Matkahuolto parcel answer `404`.
+
+As with Medusa's own `POST /store/returns`, knowing the return's id is the only access check. If
+your storefront needs more, add your own middleware on the route.
+
+#### Customer returns on or off
+
+`returns.allowCustomerReturns` decides whether customers may start Matkahuolto returns in the
+storefront. When it is `false` (the default), `POST /store/returns` with a Matkahuolto return
+parcel option is refused with `400` (type `not_allowed`) and the message "This shop doesn't accept returns through
+Matkahuolto in the storefront. Please contact the shop.". Admin users can always create returns.
+Also make the return shipping option unavailable in the store, so customers don't see an option
+they can't use.
+
+When it is `true`, the plugin checks a storefront return before Medusa creates it, and refuses it
+with a message if the parcel couldn't be booked: an item without a weight, or an order without a
+complete shipping address.
+
+Without the `booking` options, returns that use a Matkahuolto return parcel are recorded in Medusa
+only (`not_booked`). Book them in Matkahuolto's own service.
+
 ## Known limitations
 
 Booking and labels:
@@ -334,6 +433,24 @@ Booking and labels:
   `fulfillmentCreated` hook, so your project can't add its own handler to that hook.
 - With Medusa's default local File Module provider, labels are served publicly under `/static`.
   Use a provider that keeps private files private, such as S3, in production.
+
+Returns:
+
+- Claims and exchanges don't book Matkahuolto return parcels. Their returns show "Claims and
+  exchanges can't book a Matkahuolto return parcel yet" on the order page; book those in
+  Matkahuolto's own service.
+- Only return parcels from Finland. International customer returns are not supported yet.
+- Return parcels get no additional services.
+- If booking a return parcel fails, the return still exists without one: the order page shows why
+  and offers **Book again**. Storefront returns are checked first for missing weights and
+  addresses, so those failures reach the customer before the return is created.
+- The plugin locks each return parcel while booking it, so it isn't booked twice. If Medusa's
+  server and worker run as separate processes, configure a shared Locking Module provider, such as
+  Redis or Postgres: Medusa's default in-memory one locks within one process only.
+- A return can't be cancelled in Medusa while its parcel is booked: cancel the parcel first, on
+  the order page.
+- `GET /store/matkahuolto/returns/:id` is protected only by the return's id, as Medusa's own
+  `POST /store/returns` is by the order's id.
 
 Additional services:
 
@@ -421,12 +538,12 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search and shipment booking |
-| `src/api` | Store API routes (pickup-point search) and admin API routes (label download) |
+| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking |
+| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, services, returns) and the storefront returns check |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows and the workflow hook that stores labels |
-| `src/admin` | Admin widgets: the order's pickup point, opening hours, services and shipments; additional services on products and stock locations |
-| `src/subscribers` | Saves a new order's additional services |
+| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, shipments and return parcels; additional services on products and stock locations |
+| `src/subscribers` | Saves a new order's additional services; books return parcels |
 | `src/modules`, `src/links` | Data models, module links |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 

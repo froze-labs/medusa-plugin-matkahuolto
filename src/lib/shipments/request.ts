@@ -5,6 +5,9 @@ import type { BookingOptions } from "../options"
 /** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */
 export const PICKUP_POINT_PARCEL_PRODUCT = "80"
 
+/** Matkahuolto's product code for a return parcel from a customer in Finland. */
+export const RETURN_PARCEL_PRODUCT = "81"
+
 type Address = { streetAddress: string; postalCode: string; city: string; country: string }
 
 type Party = {
@@ -19,7 +22,9 @@ type Party = {
 export type ShipmentRequest = {
   shipments: {
     productCode: string
-    payerCode: "SENDER"
+    payerCode: "SENDER" | "RECEIVER"
+    /** Asks Matkahuolto for a code the customer can give at a Matkahuolto point instead of a label. */
+    requestActivationCode?: boolean
     labelSize: BookingOptions["labelSize"]
     parcelCount: number
     shipmentWeight: number
@@ -28,7 +33,7 @@ export type ShipmentRequest = {
     parties: {
       sender: Party
       receiver: Party
-      destinationServicePoint: { servicePointCode: string }
+      destinationServicePoint?: { servicePointCode: string }
     }
   }[]
 }
@@ -97,6 +102,62 @@ export function buildShipmentRequest(input: {
         },
       },
     ],
+  }
+}
+
+/**
+ * A booking of one return parcel from the customer to the shop. The shop pays as the receiver, so
+ * its customer number goes on the receiver: that is what Matkahuolto accepts with payer code
+ * RECEIVER. The customer may drop the parcel at any Matkahuolto point, so there is no destination
+ * point. Matkahuolto gives an activation code with the label.
+ */
+export function buildReturnRequest(input: {
+  booking: BookingOptions
+  /** The customer sending the parcel back. */
+  customer: Receiver
+  /** Where the parcel goes: the return's stock location. */
+  shop: Receiver["address"]
+  reference: string
+  weightKg: number
+}): ShipmentRequest {
+  const { booking, customer, shop } = input
+  return {
+    shipments: [
+      {
+        productCode: RETURN_PARCEL_PRODUCT,
+        payerCode: "RECEIVER",
+        requestActivationCode: true,
+        labelSize: booking.labelSize,
+        parcelCount: 1,
+        shipmentWeight: input.weightKg,
+        parcels: [{ weight: input.weightKg }],
+        parties: {
+          sender: withoutEmpty({
+            name: customer.name,
+            phoneNumber: customer.phone,
+            email: customer.email,
+            address: partyAddress(customer.address),
+          }),
+          receiver: withoutEmpty({
+            customerNumber: booking.customerNumber,
+            name: booking.sender.name,
+            phoneNumber: booking.sender.phone,
+            email: booking.sender.email,
+            reference: input.reference,
+            address: partyAddress(shop),
+          }),
+        },
+      },
+    ],
+  }
+}
+
+function partyAddress(address: Receiver["address"]): Address {
+  return {
+    streetAddress: address.street,
+    postalCode: address.postalCode,
+    city: address.city,
+    country: address.country.toUpperCase(),
   }
 }
 

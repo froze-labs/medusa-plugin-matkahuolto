@@ -25,14 +25,16 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     expect(MatkahuoltoFulfillmentProviderService.identifier).toBe("matkahuolto")
   })
 
-  it("offers a pickup-point parcel option", async () => {
+  it("offers a pickup-point parcel option and a return parcel option", async () => {
     await expect(service.getFulfillmentOptions()).resolves.toEqual([
       { id: "pickup_point_parcel", name: "Matkahuolto pickup-point parcel" },
+      { id: "return_parcel", name: "Matkahuolto return parcel", is_return: true },
     ])
   })
 
   it("accepts only its own shipping option data", async () => {
     await expect(service.validateOption({ id: "pickup_point_parcel" })).resolves.toBe(true)
+    await expect(service.validateOption({ id: "return_parcel" })).resolves.toBe(true)
     await expect(service.validateOption({ id: "home_delivery" })).resolves.toBe(false)
     await expect(service.validateOption({})).resolves.toBe(false)
   })
@@ -269,13 +271,47 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     await expect(service.getReturnDocuments({})).resolves.toEqual([])
   })
 
-  it.each(["createReturnFulfillment", "retrieveDocuments"] as const)(
-    "refuses %s until it is implemented",
-    async (method) => {
-      await expect((service as any)[method]({}, "label")).rejects.toMatchObject({
-        type: MedusaError.Types.NOT_ALLOWED,
-        message: expect.stringContaining("not implemented"),
+  it("refuses retrieveDocuments until it is implemented", async () => {
+    await expect(service.retrieveDocuments({}, "label")).rejects.toMatchObject({
+      type: MedusaError.Types.NOT_ALLOWED,
+      message: expect.stringContaining("not implemented"),
+    })
+  })
+
+  describe("createReturnFulfillment", () => {
+    const returnFulfillment = { id: "ful_1", shipping_option: { id: "so_r", data: { id: "return_parcel" } } }
+
+    it("records a return without booking when booking is not set up", async () => {
+      await expect(service.createReturnFulfillment(returnFulfillment)).resolves.toEqual({
+        data: { booked_with_matkahuolto: false },
+        labels: [],
       })
-    }
-  )
+    })
+
+    it("marks the return parcel to be booked once the return exists, when booking is set up", async () => {
+      const provider = new MatkahuoltoFulfillmentProviderService({}, {
+        clientId: "fake-client-id",
+        clientSecret: "fake-client-secret",
+        environment: "test",
+        booking: {
+          customerNumber: "1234567",
+          sender: { name: "Testikauppa Oy", streetAddress: "Testikatu 1", postalCode: "00990", city: "Esimerkkilä" },
+          weightUnit: "g",
+        },
+      } as any)
+      await expect(provider.createReturnFulfillment(returnFulfillment)).resolves.toEqual({
+        data: { matkahuolto_return: { status: "pending" } },
+        labels: [],
+      })
+    })
+
+    it("refuses a return that uses the pickup-point parcel option", async () => {
+      await expect(
+        service.createReturnFulfillment({ shipping_option: { data: { id: "pickup_point_parcel" } } })
+      ).rejects.toMatchObject({
+        type: MedusaError.Types.INVALID_DATA,
+        message: expect.stringContaining("Matkahuolto return parcel"),
+      })
+    })
+  })
 })

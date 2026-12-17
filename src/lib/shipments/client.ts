@@ -9,6 +9,11 @@ const BOOKING_TIMEOUT_MS = 60_000
 export type BookedShipment = {
   shipmentNumber: string
   parcelNumbers: string[]
+  /**
+   * For a return parcel, the code the customer gives at a Matkahuolto point instead of a printed
+   * label. Null when Matkahuolto gave none.
+   */
+  activationCode: string | null
   /** The label PDF, base64-encoded. Matkahuolto returns it only once, with the booking. */
   label: { fileName: string; base64: string } | null
 }
@@ -55,6 +60,10 @@ export class ShipmentClient {
       return {
         shipmentNumber: shipment.shipmentNumber,
         parcelNumbers: (shipment.parcels ?? []).map((parcel) => parcel.parcelNumber).filter(isText),
+        activationCode:
+          typeof shipment.activationCode === "number" || isText(shipment.activationCode)
+            ? String(shipment.activationCode)
+            : null,
         label: isText(reply.shipmentPdf)
           ? { fileName: reply.pdfName || `${shipment.shipmentNumber}.pdf`, base64: reply.shipmentPdf }
           : null,
@@ -102,6 +111,7 @@ type Reply = {
   correlationId?: string
   shipments?: {
     shipmentNumber?: string | null
+    activationCode?: string | number | null
     requestStatus?: { status?: string; description?: string }
     parcels?: { parcelNumber?: string }[]
   }[]

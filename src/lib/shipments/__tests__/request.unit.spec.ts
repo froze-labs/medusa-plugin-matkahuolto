@@ -1,6 +1,6 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import type { BookingOptions } from "../../options"
-import { buildShipmentRequest, shipmentWeightKg } from "../request"
+import { buildReturnRequest, buildShipmentRequest, shipmentWeightKg } from "../request"
 
 // Made-up shop and customer.
 const booking: BookingOptions = {
@@ -91,6 +91,48 @@ describe("buildShipmentRequest", () => {
       { additionalServiceCode: "EK" },
       { additionalServiceCode: "IR18" },
     ])
+  })
+})
+
+describe("buildReturnRequest", () => {
+  const customer = {
+    name: "Teppo Testaaja",
+    phone: "0401111111",
+    email: "teppo@example.com",
+    address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "fi" },
+  }
+  const shop = { street: "Varastotie 5", postalCode: "00980", city: "Esimerkkilä", country: "fi" }
+
+  it("builds a return parcel from the customer to the shop, paid by the shop, with an activation code", () => {
+    expect(buildReturnRequest({ booking, customer, shop, reference: "1001", weightKg: 0.8 })).toEqual({
+      shipments: [
+        {
+          productCode: "81",
+          payerCode: "RECEIVER",
+          requestActivationCode: true,
+          labelSize: "PDF_10x15",
+          parcelCount: 1,
+          shipmentWeight: 0.8,
+          parcels: [{ weight: 0.8 }],
+          parties: {
+            sender: {
+              name: "Teppo Testaaja",
+              phoneNumber: "0401111111",
+              email: "teppo@example.com",
+              address: { streetAddress: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+            },
+            receiver: {
+              customerNumber: "1234567",
+              name: "Testikauppa Oy",
+              phoneNumber: "0400000000",
+              email: "shop@example.com",
+              reference: "1001",
+              address: { streetAddress: "Varastotie 5", postalCode: "00980", city: "Esimerkkilä", country: "FI" },
+            },
+          },
+        },
+      ],
+    })
   })
 })
 
