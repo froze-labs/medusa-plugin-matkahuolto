@@ -23,7 +23,7 @@ import {
 import { buildShipmentRequest, fulfilledLineQuantities, shipmentWeightKg } from "../../lib/shipments/request"
 import { dangerousGoodsProblem, type DangerousItem } from "../../lib/shipments/dangerous-goods"
 import { hazardousEntries } from "../../lib/shipments/hazardous-materials"
-import { savedDangerousGoods } from "../../lib/shipments/order-dangerous-goods"
+import { checkedDangerousGoods } from "../../lib/shipments/order-dangerous-goods"
 import type { ParcelInput } from "../../lib/shipments/parcels"
 import { parcelsSchema } from "../../lib/shipments/parcels-schema"
 import type {
@@ -409,14 +409,15 @@ type DangerousOrderItem = {
 
 /**
  * The fulfilled items that are dangerous goods, from the details copied onto the shipping method
- * right before booking. Refuses when they weren't copied, or a product's details are incomplete.
+ * right before booking. Refuses when they weren't copied in the last 15 minutes, or a product's
+ * details are incomplete.
  */
 function dangerousItemsOf(
   data: Record<string, unknown>,
   items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
   order: Partial<FulfillmentOrderDTO> | undefined
 ): DangerousItem[] {
-  const saved = savedDangerousGoods(data)
+  const saved = checkedDangerousGoods(data)
   if (!saved) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,

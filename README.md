@@ -417,12 +417,14 @@ message on the order page, when:
 - a product's details are incomplete, e.g. after editing the metadata by hand.
 
 The details are read from the products right before each booking, so a correction applies to
-open orders too. The order page lists the order's dangerous goods. Fulfillments created in the
-admin, with Medusa's **Create fulfillment** or **Ship in several parcels**, read them
-automatically. Custom code that runs Medusa's fulfillment workflow itself must first call
+open orders too. The order page lists the order's dangerous goods as they were when the order was
+placed or last fulfilled. Fulfillments created in the admin, with Medusa's **Create fulfillment**
+or **Ship in several parcels**, read the products' details automatically. Custom code that runs
+Medusa's fulfillment workflow itself must first call
 `refreshOrderDangerousGoods(orderId, { query, orders })` from
 `@froze-labs/medusa-plugin-matkahuolto/lib/shipments/order-dangerous-goods`, with Medusa's query
-and the Order Module service; otherwise booking is refused because the order wasn't checked.
+and the Order Module service. Booking is refused unless that was done in the last 15 minutes, so
+an order is never booked from out-of-date details.
 
 #### Cancelling
 

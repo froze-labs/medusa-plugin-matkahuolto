@@ -1,6 +1,12 @@
 import { DANGEROUS_GOODS_KEY, parseDangerousGoods, type DangerousGoods } from "./dangerous-goods"
 import { findMatkahuoltoMethods, type GraphQuery, type OrderShippingMethods } from "./matkahuolto-methods"
 
+/** The shipping-method key that says when the details were last refreshed for booking. */
+export const DANGEROUS_GOODS_CHECKED_KEY = "matkahuolto_dangerous_goods_checked_at"
+
+/** How long a refresh counts for booking: it runs right before a fulfillment is created. */
+export const DANGEROUS_GOODS_CHECK_VALID_MS = 15 * 60 * 1000
+
 /** The dangerous-goods details of an order's products, by product id, as saved on its shipping method. */
 export type SavedDangerousGoods = Record<string, DangerousGoods | "invalid">
 
@@ -36,10 +42,24 @@ export function savedDangerousGoods(data: unknown): SavedDangerousGoods | null {
 }
 
 /**
+ * The map booking may use: only one refreshed in the last {@link DANGEROUS_GOODS_CHECK_VALID_MS},
+ * so a product marked dangerous after the order was placed can't be booked from the copy saved
+ * then. Null otherwise.
+ */
+export function checkedDangerousGoods(data: unknown, now: number = Date.now()): SavedDangerousGoods | null {
+  const checkedAt = Date.parse(String((data as Record<string, unknown> | null | undefined)?.[DANGEROUS_GOODS_CHECKED_KEY] ?? ""))
+  if (!Number.isFinite(checkedAt) || now - checkedAt > DANGEROUS_GOODS_CHECK_VALID_MS || checkedAt - now > 60_000) {
+    return null
+  }
+  return savedDangerousGoods(data)
+}
+
+/**
  * Copies the order's products' current dangerous-goods details onto each of its Matkahuolto
  * shipping methods, where booking reads them: the provider can't read product metadata. Run right
  * before creating a fulfillment; the plugin does so for fulfillments created in the admin. Custom
- * code that creates fulfillments itself must call this first, or booking is refused.
+ * code that creates fulfillments itself must call this first: booking is refused unless it ran in
+ * the last 15 minutes.
  *
  * Returns the map, or null when the order has no Matkahuolto shipping method.
  */
@@ -59,7 +79,10 @@ export async function refreshOrderDangerousGoods(
 
   const map = dangerousGoodsOfItems(order.items)
   await deps.orders.updateOrderShippingMethods(
-    methods.map((method) => ({ id: method.id, data: { ...(method.data ?? {}), [DANGEROUS_GOODS_KEY]: map } }))
+    methods.map((method) => ({
+      id: method.id,
+      data: { ...(method.data ?? {}), [DANGEROUS_GOODS_KEY]: map, [DANGEROUS_GOODS_CHECKED_KEY]: new Date().toISOString() },
+    }))
   )
   return map
 }

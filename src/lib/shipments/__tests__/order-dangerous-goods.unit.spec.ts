@@ -1,4 +1,4 @@
-import { refreshOrderDangerousGoods, savedDangerousGoods } from "../order-dangerous-goods"
+import { checkedDangerousGoods, refreshOrderDangerousGoods, savedDangerousGoods } from "../order-dangerous-goods"
 import { saveOrderServices } from "../order-services"
 
 const LQ = { type: "LQ", unCode: "1266", adrClass: "3", description: "PERFUMERY PRODUCTS", weightPerUnitKg: 0.5 }
@@ -21,7 +21,12 @@ function deps(order: Record<string, unknown> | undefined) {
 
 const method = (id: string, data: Record<string, unknown> = {}, option = "so_1") => ({ id, shipping_option_id: option, data })
 
+const NOW = new Date("2026-12-17T10:00:00.000Z")
+
 describe("refreshOrderDangerousGoods", () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }))
+  afterEach(() => jest.useRealTimers())
+
   it("copies the products' dangerous-goods details onto the shipping method", async () => {
     const d = deps({
       id: "order_1",
@@ -34,7 +39,12 @@ describe("refreshOrderDangerousGoods", () => {
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
       {
         id: "sm_1",
-        data: { pickup_point_id: "8149", matkahuolto_services: ["EK"], matkahuolto_dangerous_goods: { prod_1: LQ } },
+        data: {
+          pickup_point_id: "8149",
+          matkahuolto_services: ["EK"],
+          matkahuolto_dangerous_goods: { prod_1: LQ },
+          matkahuolto_dangerous_goods_checked_at: "2026-12-17T10:00:00.000Z",
+        },
       },
     ])
   })
@@ -44,7 +54,7 @@ describe("refreshOrderDangerousGoods", () => {
 
     await refreshOrderDangerousGoods("order_1", d)
 
-    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([{ id: "sm_1", data: { matkahuolto_dangerous_goods: {} } }])
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([{ id: "sm_1", data: { matkahuolto_dangerous_goods: {}, matkahuolto_dangerous_goods_checked_at: "2026-12-17T10:00:00.000Z" } }])
   })
 
   it("writes the map to every Matkahuolto method", async () => {
@@ -68,7 +78,7 @@ describe("refreshOrderDangerousGoods", () => {
     })
 
     await expect(refreshOrderDangerousGoods("order_1", d)).resolves.toEqual({})
-    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([{ id: "sm_1", data: { matkahuolto_dangerous_goods: {} } }])
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([{ id: "sm_1", data: { matkahuolto_dangerous_goods: {}, matkahuolto_dangerous_goods_checked_at: "2026-12-17T10:00:00.000Z" } }])
   })
 
   it("marks malformed details as invalid", async () => {
@@ -90,7 +100,7 @@ describe("refreshOrderDangerousGoods", () => {
 })
 
 describe("saveOrderServices", () => {
-  it("also saves the order's dangerous goods", async () => {
+  it("saves the order's dangerous goods for the order page, not as checked for booking", async () => {
     const d = deps({
       id: "order_1",
       items: [item("prod_1", { matkahuolto_dangerous_goods: LQ })],
@@ -102,6 +112,7 @@ describe("saveOrderServices", () => {
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
       expect.objectContaining({ id: "sm_1", data: expect.objectContaining({ matkahuolto_dangerous_goods: { prod_1: LQ } }) }),
     ])
+    expect(d.orders.updateOrderShippingMethods.mock.calls[0][0][0].data).not.toHaveProperty("matkahuolto_dangerous_goods_checked_at")
   })
 })
 
@@ -121,5 +132,26 @@ describe("savedDangerousGoods", () => {
 
   it("re-checks each saved entry", () => {
     expect(savedDangerousGoods({ matkahuolto_dangerous_goods: { prod_1: { type: "LQ" } } })).toEqual({ prod_1: "invalid" })
+  })
+})
+
+describe("checkedDangerousGoods", () => {
+  const now = NOW.getTime()
+  const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString()
+
+  it("gives the map when it was refreshed in the last 15 minutes", () => {
+    expect(checkedDangerousGoods({ matkahuolto_dangerous_goods: { prod_1: LQ }, matkahuolto_dangerous_goods_checked_at: at(14) }, now)).toEqual({ prod_1: LQ })
+  })
+
+  it("is null for the copy saved when the order was placed", () => {
+    expect(checkedDangerousGoods({ matkahuolto_dangerous_goods: { prod_1: LQ } }, now)).toBeNull()
+  })
+
+  it("is null when the refresh is older than 15 minutes", () => {
+    expect(checkedDangerousGoods({ matkahuolto_dangerous_goods: {}, matkahuolto_dangerous_goods_checked_at: at(16) }, now)).toBeNull()
+  })
+
+  it("is null for an unreadable time", () => {
+    expect(checkedDangerousGoods({ matkahuolto_dangerous_goods: {}, matkahuolto_dangerous_goods_checked_at: "yesterday" }, now)).toBeNull()
   })
 })
