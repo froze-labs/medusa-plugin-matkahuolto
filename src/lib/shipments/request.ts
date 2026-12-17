@@ -280,7 +280,7 @@ export function shipmentWeightKg(
 }
 
 /** Medusa gives quantities as numbers, strings or BigNumber objects. */
-function toNumber(value: unknown): number {
+export function toNumber(value: unknown): number {
   if (typeof value === "number") return value
   if (typeof value === "string") return Number(value)
   if (value && typeof value === "object" && "numeric" in value) {
