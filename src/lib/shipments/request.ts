@@ -221,18 +221,15 @@ type OrderItem = {
 }
 
 /**
- * The parcel's weight in kilograms: each fulfilled line item's variant weight times the quantity
- * fulfilled. Refuses, naming the products, when a product has no weight, so a label never shows a
- * wrong weight.
+ * How many of each line item a fulfillment holds, by line item id. Medusa splits an inventory kit
+ * into one fulfillment item per inventory item, with the quantity multiplied by that item's
+ * required quantity: each line item is counted once.
  */
-export function shipmentWeightKg(
+export function fulfilledLineQuantities(
   items: FulfillmentItem[],
-  order: { items?: OrderItem[] | null } | undefined,
-  weightUnit: BookingOptions["weightUnit"]
-): number {
+  order: { items?: OrderItem[] | null } | undefined
+): Map<string, number> {
   const orderItems = new Map((order?.items ?? []).map((item) => [item.id, item]))
-  // Medusa splits an inventory kit into one fulfillment item per inventory item, with the
-  // quantity multiplied by that item's required quantity: count each line item once.
   const quantities = new Map<string, number>()
   for (const item of items) {
     const lineItemId = item.line_item_id ?? ""
@@ -243,6 +240,21 @@ export function shipmentWeightKg(
     const perUnit = item.inventory_item_id && kitPart ? toNumber(kitPart.required_quantity) || 1 : 1
     quantities.set(lineItemId, toNumber(item.quantity) / perUnit)
   }
+  return quantities
+}
+
+/**
+ * The parcel's weight in kilograms: each fulfilled line item's variant weight times the quantity
+ * fulfilled. Refuses, naming the products, when a product has no weight, so a label never shows a
+ * wrong weight.
+ */
+export function shipmentWeightKg(
+  items: FulfillmentItem[],
+  order: { items?: OrderItem[] | null } | undefined,
+  weightUnit: BookingOptions["weightUnit"]
+): number {
+  const orderItems = new Map((order?.items ?? []).map((item) => [item.id, item]))
+  const quantities = fulfilledLineQuantities(items, order)
 
   let total = 0
   const missing: string[] = []

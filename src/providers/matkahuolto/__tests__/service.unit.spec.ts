@@ -181,7 +181,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       },
     }
     const items = [{ line_item_id: "item_1", quantity: 2 }]
-    const data = { pickup_point_id: "8149", pickup_point: { id: "8149" }, matkahuolto_services: [] }
+    const data = { pickup_point_id: "8149", pickup_point: { id: "8149" }, matkahuolto_dangerous_goods: {}, matkahuolto_services: [] }
 
     function withShipments(shipments: { book?: jest.Mock; cancel?: jest.Mock }) {
       const provider = new MatkahuoltoFulfillmentProviderService({}, options as any)
@@ -222,6 +222,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
             parcel_numbers: ["MH000000001FI"],
             additional_services: [],
             product: "pickup_point_parcel",
+            parcel_count: 1,
           },
           matkahuolto_label_pdf: { file_name: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
         },
@@ -245,7 +246,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       const book = jest.fn()
       await expect(
         withShipments({ book }).createFulfillment(
-          { matkahuolto_product: "pickup_point_parcel", matkahuolto_services: [] },
+          { matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: [] },
           items,
           order as any,
           fulfillment as any
@@ -257,7 +258,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("refuses a shipping method that doesn't say which parcel to book", async () => {
       const book = jest.fn()
       await expect(
-        withShipments({ book }).createFulfillment({ matkahuolto_services: [] }, items, order as any, fulfillment as any)
+        withShipments({ book }).createFulfillment({ matkahuolto_dangerous_goods: {}, matkahuolto_services: [] }, items, order as any, fulfillment as any)
       ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining("Work out services") })
       expect(book).not.toHaveBeenCalled()
     })
@@ -265,7 +266,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("books home delivery to the shipping address, without extended storage", async () => {
       const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH2", parcelNumbers: ["MH2"], label: null })
       const result = await withShipments({ book }).createFulfillment(
-        { matkahuolto_product: "home_parcel", matkahuolto_services: ["EK", "SP1"] },
+        { matkahuolto_product: "home_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: ["EK", "SP1"] },
         items,
         order as any,
         fulfillment as any
@@ -281,7 +282,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     const refusal = async (methodData: Record<string, unknown>, f: unknown = fulfillment, o: unknown = order) => {
       const book = jest.fn()
       const error = await withShipments({ book })
-        .createFulfillment({ matkahuolto_services: [], ...methodData }, items, o as any, f as any)
+        .createFulfillment({ matkahuolto_dangerous_goods: {}, matkahuolto_services: [], ...methodData }, items, o as any, f as any)
         .catch((e) => e)
       expect(book).not.toHaveBeenCalled()
       expect(error).toBeInstanceOf(MedusaError)
@@ -291,7 +292,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("books an international home delivery to Sweden without services", async () => {
       const book = jest.fn().mockResolvedValue({ shipmentNumber: "70722153007905774", parcelNumbers: [], label: null })
       await withShipments({ book }).createFulfillment(
-        { matkahuolto_product: "international_home_parcel", matkahuolto_services: ["EK"] },
+        { matkahuolto_product: "international_home_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: ["EK"] },
         items,
         order as any,
         abroad("se") as any
@@ -338,7 +339,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH6", parcelNumbers: ["MH6"], label: null })
       const light = { ...order, items: [{ ...order.items[0], variant: { weight: 500 } }] }
       await withShipments({ book }).createFulfillment(
-        { matkahuolto_product: "xxs_letterbox", matkahuolto_services: [] },
+        { matkahuolto_product: "xxs_letterbox", matkahuolto_dangerous_goods: {}, matkahuolto_services: [] },
         items,
         light as any,
         fulfillment as any
@@ -355,7 +356,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("refuses age verification on an international parcel", async () => {
       for (const code of ["IR18", "IR20"]) {
         await expect(
-          refusal({ matkahuolto_product: "international_home_parcel", matkahuolto_services: [code] }, abroad("se"))
+          refusal({ matkahuolto_product: "international_home_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: [code] }, abroad("se"))
         ).resolves.toBe(
           "Age verification isn't available for parcels sent abroad, so this order can't be booked as Matkahuolto international home delivery"
         )
@@ -365,7 +366,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("books a business parcel to the address's company", async () => {
       const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH3", parcelNumbers: ["MH3"], label: null })
       await withShipments({ book }).createFulfillment(
-        { matkahuolto_product: "business_parcel", matkahuolto_services: [] },
+        { matkahuolto_product: "business_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: [] },
         items,
         order as any,
         { delivery_address: { ...fulfillment.delivery_address, company: "Testiyritys Oy" } } as any
@@ -384,7 +385,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       const address = { ...fulfillment.delivery_address, [field]: " " }
       await expect(
         withShipments({ book }).createFulfillment(
-          { matkahuolto_product: "home_parcel", matkahuolto_services: [] },
+          { matkahuolto_product: "home_parcel", matkahuolto_dangerous_goods: {}, matkahuolto_services: [] },
           items,
           order as any,
           { delivery_address: address } as any
@@ -396,7 +397,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     it("books the additional services saved on the order", async () => {
       const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH1", parcelNumbers: ["MH1"], label: null })
       const result = await withShipments({ book }).createFulfillment(
-        { ...data, matkahuolto_services: ["IR20"] },
+        { ...data, matkahuolto_dangerous_goods: {}, matkahuolto_services: ["IR20"] },
         items,
         order as any,
         fulfillment as any
@@ -424,6 +425,148 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
         withShipments({ book }).createFulfillment(data, items, unweighed as any, fulfillment as any)
       ).rejects.toThrow(/Testipaita/)
       expect(book).not.toHaveBeenCalled()
+    })
+
+    describe("several parcels and dangerous goods", () => {
+      const LQ = { type: "LQ", unCode: "1266", adrClass: "3", description: "PERFUMERY PRODUCTS", weightPerUnitKg: 0.5 }
+      const dgOrder = {
+        ...order,
+        items: [
+          { id: "item_1", product_title: "Testipaita", variant: { weight: 750, product: { id: "prod_1" } } },
+          { id: "item_2", product_title: "Hajuvesi", variant: { weight: 200, product: { id: "prod_2" } } },
+        ],
+      }
+      const box = { weight_kg: 1.2, length_cm: 30, width_cm: 20, height_cm: 15 }
+      const booked = { shipmentNumber: "MH9", parcelNumbers: ["MH9"], label: null }
+      const book = () => jest.fn().mockResolvedValue(booked)
+      const fail = async (promise: Promise<unknown>) => {
+        const error = await promise.catch((e: unknown) => e as MedusaError)
+        expect(error).toBeInstanceOf(MedusaError)
+        return error.message as string
+      }
+
+      it("books the parcels the packer entered, with their volume", async () => {
+        const b = book()
+        const result = await withShipments({ book: b }).createFulfillment(data, items, dgOrder as any, fulfillment as any, {
+          matkahuolto_parcels: [box, box, box],
+        })
+        expect(b.mock.calls[0][0].shipments[0]).toMatchObject({
+          parcelCount: 3,
+          shipmentWeight: 3.6,
+          shipmentVolume: 0.027,
+          parcels: [{ weight: 1.2 }, { weight: 1.2 }, { weight: 1.2 }],
+        })
+        expect(result.data).toMatchObject({ matkahuolto: { parcel_count: 3 } })
+      })
+
+      it("refuses parcels that aren't valid", async () => {
+        const b = book()
+        const message = await fail(
+          withShipments({ book: b }).createFulfillment(data, items, dgOrder as any, fulfillment as any, {
+            matkahuolto_parcels: [box],
+          })
+        )
+        expect(message).toContain("The parcels sent with this fulfillment aren't valid")
+        expect(b).not.toHaveBeenCalled()
+      })
+
+      it("refuses several parcels for an XXS parcel", async () => {
+        const message = await fail(
+          withShipments({ book: book() }).createFulfillment(
+            { ...data, matkahuolto_product: "xxs_parcel" },
+            items,
+            dgOrder as any,
+            fulfillment as any,
+            { matkahuolto_parcels: [box, box] }
+          )
+        )
+        expect(message).toBe("Matkahuolto XXS parcel is always one parcel, so it can't be sent in several parcels")
+      })
+
+      it("refuses an order whose dangerous goods weren't checked", async () => {
+        const { matkahuolto_dangerous_goods: _dg, ...unchecked } = data
+        const message = await fail(
+          withShipments({ book: book() }).createFulfillment(unchecked, items, dgOrder as any, fulfillment as any)
+        )
+        expect(message).toBe(
+          "Matkahuolto couldn't check this order for dangerous goods. Create the fulfillment from the order page in the admin."
+        )
+      })
+
+      it("books limited quantities with the LQ service and the hazard details", async () => {
+        const b = book()
+        const result = await withShipments({ book: b }).createFulfillment(
+          { ...data, matkahuolto_product: "xxs_parcel", matkahuolto_services: ["EK"], matkahuolto_dangerous_goods: { prod_2: LQ } },
+          [{ line_item_id: "item_2", quantity: 3 }],
+          dgOrder as any,
+          fulfillment as any
+        )
+        const [shipment] = b.mock.calls[0][0].shipments
+        expect(shipment.additionalServices).toEqual([{ additionalServiceCode: "EK" }, { additionalServiceCode: "LQ" }])
+        expect(shipment.parcels).toEqual([
+          {
+            weight: 0.6,
+            hazardousMaterials: [
+              { unCode: "1266", adrClass: "3", adrDescription: "PERFUMERY PRODUCTS", adrWeight: 1.5, adrType: "LQ" },
+            ],
+          },
+        ])
+        expect(result.data).toMatchObject({ matkahuolto: { additional_services: ["EK", "LQ"], dangerous_goods: ["LQ"] } })
+      })
+
+      it("books nothing dangerous when the fulfilled items aren't", async () => {
+        const b = book()
+        await withShipments({ book: b }).createFulfillment(
+          { ...data, matkahuolto_dangerous_goods: { prod_2: LQ } },
+          items,
+          dgOrder as any,
+          fulfillment as any
+        )
+        const [shipment] = b.mock.calls[0][0].shipments
+        expect(shipment).not.toHaveProperty("additionalServices")
+        expect(shipment.parcels[0]).not.toHaveProperty("hazardousMaterials")
+      })
+
+      it("refuses dangerous goods in several parcels", async () => {
+        const message = await fail(
+          withShipments({ book: book() }).createFulfillment(
+            { ...data, matkahuolto_dangerous_goods: { prod_2: LQ } },
+            [{ line_item_id: "item_2", quantity: 1 }],
+            dgOrder as any,
+            fulfillment as any,
+            { matkahuolto_parcels: [box, box] }
+          )
+        )
+        expect(message).toBe(
+          "Dangerous goods can only be sent in a one-parcel shipment. Fulfil Hajuvesi on its own with Medusa's Create fulfillment."
+        )
+      })
+
+      it("refuses dangerous goods abroad", async () => {
+        const message = await fail(
+          withShipments({ book: book() }).createFulfillment(
+            { matkahuolto_product: "international_home_parcel", matkahuolto_services: [], matkahuolto_dangerous_goods: { prod_2: LQ } },
+            [{ line_item_id: "item_2", quantity: 1 }],
+            dgOrder as any,
+            { delivery_address: { ...fulfillment.delivery_address, country_code: "se" } } as any
+          )
+        )
+        expect(message).toContain("Dangerous goods can't be sent abroad")
+      })
+
+      it("refuses a product with invalid dangerous-goods details", async () => {
+        const message = await fail(
+          withShipments({ book: book() }).createFulfillment(
+            { ...data, matkahuolto_dangerous_goods: { prod_2: { type: "LQ" } } },
+            [{ line_item_id: "item_2", quantity: 1 }],
+            dgOrder as any,
+            fulfillment as any
+          )
+        )
+        expect(message).toBe(
+          "Hajuvesi has incomplete Matkahuolto dangerous-goods details. Fix them on the product page and try again."
+        )
+      })
     })
 
     it("cancels the booked shipment with Matkahuolto", async () => {

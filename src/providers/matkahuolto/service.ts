@@ -20,7 +20,10 @@ import {
   servicesBlockingProduct,
   servicesForProduct,
 } from "../../lib/shipments/products"
-import { buildShipmentRequest, shipmentWeightKg } from "../../lib/shipments/request"
+import { buildShipmentRequest, fulfilledLineQuantities, shipmentWeightKg } from "../../lib/shipments/request"
+import { dangerousGoodsProblem, hazardousEntries, type DangerousItem } from "../../lib/shipments/dangerous-goods"
+import { savedDangerousGoods } from "../../lib/shipments/order-dangerous-goods"
+import { parcelsSchema, type ParcelInput } from "../../lib/shipments/parcels"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,
@@ -143,7 +146,8 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     data: Record<string, unknown>,
     items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
     order: Partial<FulfillmentOrderDTO> | undefined,
-    fulfillment: Partial<Omit<FulfillmentDTO, "provider_id" | "data" | "items">>
+    fulfillment: Partial<Omit<FulfillmentDTO, "provider_id" | "data" | "items">>,
+    additionalData?: Record<string, unknown>
   ): Promise<CreateFulfillmentResult> {
     const booking = this.options_.booking
     if (!booking) {
@@ -182,9 +186,33 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
         `Age verification isn't available for parcels sent abroad, so this order can't be booked as ${info.name}`
       )
     }
-    const services = servicesForProduct(product, saved)
+    const parcels = parcelsFromAdditionalData(additionalData)
+    if (parcels && info.singleParcel) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `${info.name} is always one parcel, so it can't be sent in several parcels`
+      )
+    }
+    const dangerous = dangerousItemsOf(data, items, order)
+    if (parcels && dangerous.length > 0) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `Dangerous goods can only be sent in a one-parcel shipment. Fulfil ${dangerous[0].title} on its own with ` +
+          "Medusa's Create fulfillment."
+      )
+    }
+    const dangerousProblem = dangerousGoodsProblem(product, dangerous)
+    if (dangerousProblem) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, dangerousProblem)
+    }
+    const hazardousMaterials = hazardousEntries(dangerous)
+    const dangerousTypes = (["VA", "LQ"] as const).filter((type) => dangerous.some((item) => item.goods.type === type))
+    const services = [...servicesForProduct(product, saved), ...dangerousTypes]
 
-    const weightKg = shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
+    // With the packer's parcels, their weights are the shipment's: the products' weights aren't needed.
+    const weightKg = parcels
+      ? 0
+      : shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
     const address = fulfillment.delivery_address ?? ({} as Partial<FulfillmentDTO["delivery_address"]>)
     if (!info.pickupPoint) {
       const missing = [
@@ -219,7 +247,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
         `The pickup point is in ${pointCountry}, but the order ships to ${country}`
       )
     }
-    if (info.maxWeightKg !== undefined && weightKg > info.maxWeightKg) {
+    if (!parcels && info.maxWeightKg !== undefined && weightKg > info.maxWeightKg) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         `The parcel weighs ${Number(weightKg.toFixed(3))} kg, over the ${info.maxWeightKg} kg limit of a ${info.name}`
@@ -251,6 +279,8 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
         reference: orderNumber === undefined || orderNumber === null ? "" : String(orderNumber),
         weightKg,
         services,
+        ...(parcels ? { parcels } : {}),
+        ...(hazardousMaterials.length > 0 ? { hazardousMaterials } : {}),
       })
     )
 
@@ -263,6 +293,8 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
           parcel_numbers: shipment.parcelNumbers,
           additional_services: services,
           product,
+          parcel_count: parcels?.length ?? 1,
+          ...(dangerousTypes.length > 0 ? { dangerous_goods: dangerousTypes } : {}),
         },
         ...(shipment.label
           ? { matkahuolto_label_pdf: { file_name: shipment.label.fileName, base64: shipment.label.base64 } }
@@ -349,4 +381,67 @@ function storedPickupPointCountry(data: Record<string, unknown>): string {
   const address = (point as { address?: unknown }).address
   const code = address && typeof address === "object" ? (address as { country_code?: unknown }).country_code : undefined
   return typeof code === "string" ? code.trim().toUpperCase() : ""
+}
+
+/** The packer's parcels sent with a fulfillment created from the plugin's admin route, if any. */
+function parcelsFromAdditionalData(additionalData: Record<string, unknown> | undefined): ParcelInput[] | null {
+  const sent = additionalData?.matkahuolto_parcels
+  if (sent === undefined || sent === null) return null
+  const result = parcelsSchema.safeParse(sent)
+  if (!result.success) {
+    const problems = result.error.issues.map((issue) => `${issue.path.join(".") || "parcels"}: ${issue.message}`)
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `The parcels sent with this fulfillment aren't valid: ${problems.join("; ")}`
+    )
+  }
+  return result.data
+}
+
+type DangerousOrderItem = {
+  id: string
+  title?: string | null
+  product_title?: string | null
+  variant?: { product?: { id?: string | null } | null } | null
+}
+
+/**
+ * The fulfilled items that are dangerous goods, from the details copied onto the shipping method
+ * right before booking. Refuses when they weren't copied, or a product's details are incomplete.
+ */
+function dangerousItemsOf(
+  data: Record<string, unknown>,
+  items: Partial<Omit<FulfillmentItemDTO, "fulfillment">>[],
+  order: Partial<FulfillmentOrderDTO> | undefined
+): DangerousItem[] {
+  const saved = savedDangerousGoods(data)
+  if (!saved) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Matkahuolto couldn't check this order for dangerous goods. Create the fulfillment from the order page in the admin."
+    )
+  }
+  const orderItems = new Map(
+    (((order as { items?: DangerousOrderItem[] | null } | undefined)?.items ?? []) as DangerousOrderItem[]).map((item) => [
+      item.id,
+      item,
+    ])
+  )
+  const quantities = fulfilledLineQuantities(items, order as Parameters<typeof fulfilledLineQuantities>[1])
+  const dangerous: DangerousItem[] = []
+  for (const [lineItemId, quantity] of quantities) {
+    const orderItem = orderItems.get(lineItemId)
+    const productId = orderItem?.variant?.product?.id
+    const goods = productId ? saved[productId] : undefined
+    if (!goods || !productId || !lineItemId) continue
+    const title = orderItem?.product_title || orderItem?.title || productId
+    if (goods === "invalid") {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `${title} has incomplete Matkahuolto dangerous-goods details. Fix them on the product page and try again.`
+      )
+    }
+    dangerous.push({ productId, title, quantity, goods })
+  }
+  return dangerous
 }
