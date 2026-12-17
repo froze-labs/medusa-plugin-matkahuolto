@@ -22,6 +22,16 @@ describe("parseMatkahuoltoOptions", () => {
     expect(parseMatkahuoltoOptions(options)).toEqual(options)
   })
 
+  it("ignores the database settings Medusa adds to the options it hands to the plugin's modules", () => {
+    // Medusa gives the plugin's options object to the tracking module and adds `database` to it.
+    const shared = { ...valid, database: { clientUrl: "postgres://example", debug: false } }
+    expect(parseMatkahuoltoOptions(shared)).toEqual(valid)
+  })
+
+  it("still rejects other unknown options", () => {
+    expect(() => parseMatkahuoltoOptions({ ...valid, databse: {} })).toThrow("databse: unknown option")
+  })
+
   it("accepts tracking set to undefined, as the README example does when it is not configured", () => {
     expect(parseMatkahuoltoOptions({ ...valid, tracking: undefined }).tracking).toBeUndefined()
   })
