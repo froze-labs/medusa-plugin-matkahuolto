@@ -11,9 +11,9 @@ Matkahuolto fulfillment plugin for Medusa.
 
 ### Shipping methods
 
-The plugin books pickup-point parcels, home delivery and business parcels with Matkahuolto when a
-fulfillment is created (see [Booking shipments](#booking-shipments)), and return parcels when a
-return is created (see [Returns](#returns)). The other methods are not supported yet.
+The plugin books every parcel below with Matkahuolto when a fulfillment is created (see
+[Booking shipments](#booking-shipments)), and return parcels when a return is created (see
+[Returns](#returns)).
 
 | Shipping method | Status |
 | --- | --- |
@@ -21,10 +21,10 @@ return is created (see [Returns](#returns)). The other methods are not supported
 | Home delivery to the receiver's address (Kotijakelu) | ✅ |
 | Business parcel to the receiver's address (Jakopaketti) | ✅ |
 | Express parcel (Pikapaketti) | ❓ Not available through Matkahuolto's API |
-| XXS parcel and XXS letterbox delivery | ⏳ |
+| XXS parcel to a pickup point, and XXS letterbox delivery | ✅ |
 | Return parcel from Finland (Asiakaspalautus) | ✅ |
-| International pickup-point and delivery parcels | ⏳ |
-| International customer return | ⏳ |
+| International pickup-point, business and home parcels (EU, no customs) | ✅ |
+| International customer return | ✅ |
 
 ### Features
 
@@ -189,6 +189,15 @@ of its fulfillment options. Set its price as a flat rate: the plugin does not ca
 | **Matkahuolto pickup-point parcel** | The pickup point the customer chose | The storefront sends the pickup point |
 | **Matkahuolto home delivery** | The order's shipping address | Nothing extra |
 | **Matkahuolto business parcel** | The order's shipping address, to its company when it has one | Nothing extra |
+| **Matkahuolto XXS parcel** | The pickup point the customer chose | The storefront sends the pickup point |
+| **Matkahuolto XXS letterbox parcel** | The letterbox at the order's shipping address | Nothing extra |
+| **Matkahuolto international pickup-point parcel** | The pickup point the customer chose, abroad | The storefront sends the pickup point |
+| **Matkahuolto international business parcel** | The shipping address abroad, to its company when it has one | Nothing extra |
+| **Matkahuolto international home delivery** | The shipping address abroad | Nothing extra |
+
+The domestic options book parcels to addresses in Finland, the international ones to addresses
+abroad. Offer each in the matching service zones: Medusa decides which countries see which option.
+Search pickup points abroad with the customer's address or `country_code` (see below).
 
 Make one shipping option per method you offer.
 
@@ -249,17 +258,17 @@ Content-Type: application/json
 ```
 
 The plugin checks the id with Matkahuolto and saves the pickup point's name, address and opening
-hours on the shipping method; other keys in `data` are dropped. Home delivery and business parcels
-need no `data`: anything sent is dropped. An unknown id is rejected with `400`; if
+hours on the shipping method; other keys in `data` are dropped. This applies to every option that
+goes to a pickup point. The other options need no `data`: anything sent is dropped. An unknown id is rejected with `400`; if
 Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
 to try again. The admin shows the pickup point on the order page.
 
 ### Booking shipments
 
 With the `booking` options set, creating a fulfillment for an order books its parcel with
-Matkahuolto: a pickup-point parcel to the pickup point the customer chose, or home delivery or a
-business parcel to the order's shipping address. The sender is the one in the options; the
-receiver is the order's shipping address, with the order's email. A business parcel is addressed
+Matkahuolto: a parcel for a pickup point to the pickup point the customer chose, and the others
+to the order's shipping address. The sender is the one in the options; the receiver is the
+order's shipping address, with the order's email. A business parcel is addressed
 to the shipping address's company when it has one, otherwise to the person. The order's display id is
 the sender's reference. The shipment number becomes the fulfillment's tracking number, and the
 admin order page lists the order's shipments with a **Download label** button.
@@ -268,9 +277,13 @@ Each fulfillment is one parcel, weighing the sum of its items. Medusa refuses th
 and nothing is booked, if:
 
 - an item has no weight (see [Weights](#weights));
-- a pickup-point parcel's order has no Matkahuolto pickup point;
-- a home delivery's or business parcel's shipping address has no street address, postal code or
-  city;
+- a parcel for a pickup point has no Matkahuolto pickup point;
+- a parcel for an address has a shipping address with no street address, postal code or city;
+- a domestic option ships to an address outside Finland, or an international one to Finland;
+- the pickup point is in another country than the shipping address;
+- the parcel is over the product's weight limit: 1 kg for an XXS letterbox parcel, 30 kg for an
+  XXS parcel;
+- an international parcel needs age verification, which isn't available abroad;
 - Matkahuolto refuses the shipment: the message says why, e.g. the parcel is too heavy.
 
 If Matkahuolto does not answer the booking, the fulfillment is not created, but the shipment may
@@ -343,9 +356,10 @@ Set them in the Medusa admin:
   every parcel that contains the product, e.g. an age check for age-restricted goods.
 
 A parcel gets the services of its shipping option and of all its products. If it needs both age
-checks, it gets only 20+. Extended storage is sent only with pickup-point parcels; on home
-delivery and business parcels it is left out, and the stock location page doesn't offer it for
-those shipping options. On home delivery and business parcels the label shows the age check.
+checks, it gets only 20+. Extended storage is sent only with pickup-point parcels; on other
+parcels it is left out, and the stock location page doesn't offer it for those shipping options.
+International parcels get no additional services: handle with care is left out, and a parcel
+that needs age verification is refused. On home delivery and business parcels the label shows the age check.
 
 The services are worked out from the cart when the order is placed and saved on the order, so the
 booking adds exactly the services the order was placed with. Later changes to the settings don't
@@ -373,6 +387,9 @@ admin user creates the return or the customer does in the storefront. The custom
 parcel, from the order's shipping address; the shop receives it, at the return's stock location,
 and pays for it under `booking.customerNumber`. The parcel weighs the returned items, so they need
 variant weights as for [booking shipments](#weights).
+
+A customer whose shipping address is outside Finland sends an international return parcel; the
+plugin chooses it from the address, so there is nothing to set up.
 
 Each return parcel comes with an **activation code** and a **label**. The customer either gives
 the code at a Matkahuolto point, which prints the label there, or prints the label themselves.
@@ -454,12 +471,19 @@ only (`not_booked`). Book them in Matkahuolto's own service.
 
 Booking and labels:
 
-- Pickup-point parcels, home delivery and business parcels can be booked. The other shipping
-  methods in [Features](#features) are not supported yet. Express parcels (Pikapaketti) are not
-  among the products Matkahuolto's API books.
+- Express parcels (Pikapaketti) are not among the products Matkahuolto's API books.
+- International parcels go only where no customs declaration is needed, in practice the EU:
+  Matkahuolto's API doesn't take customs details.
+- Parcels to Sweden are carried by Bring: their shipment numbers are Bring's, the label is about
+  102 × 192 mm whatever `labelSize` says, and Matkahuolto's tracking page may not find them.
+- Only weights are checked. XXS parcels must also fit 3 × 25 × 40 cm, which the plugin can't check.
+- The XXS letterbox limit is 1 kg, as in most of Matkahuolto's pages and the sandbox; one price
+  list says 2 kg.
+- Matkahuolto charges extra when the shop chooses an XXS parcel's pickup point, which the plugin
+  does with the customer's choice.
 - Which parcel a shipping method books is saved on it at checkout, or when the order's services
-  are worked out. A home delivery or business parcel added outside the storefront's cart flow is
-  booked once its services are worked out (see [Additional services](#additional-services)).
+  are worked out. A parcel for an address added outside the storefront's cart flow is booked once
+  its services are worked out (see [Additional services](#additional-services)).
 - Each fulfillment is booked as one parcel, weighing the sum of its items. Multi-parcel
   shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
 - A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
@@ -484,7 +508,6 @@ Returns:
 - Claims and exchanges don't book Matkahuolto return parcels. Their returns show "Claims and
   exchanges can't book a Matkahuolto return parcel yet" on the order page; book those in
   Matkahuolto's own service.
-- Only return parcels from Finland. International customer returns are not supported yet.
 - Return parcels get no additional services.
 - If booking a return parcel fails, the return still exists without one: the order page shows why
   and offers **Book again**. Storefront returns are checked first for missing weights and
