@@ -5,7 +5,7 @@ import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
 import { adminFetch } from "../lib/api"
 import { openLabel } from "../lib/open-label"
-import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder } from "../lib/pickup-point"
+import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder, showsOrderServices } from "../lib/pickup-point"
 import { OUTGOING_PRODUCTS } from "../../lib/shipments/products"
 import { orderServices } from "../lib/services"
 
@@ -110,7 +110,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
         </div>
       ))}
-      {points.length > 0 && <OrderServices orderId={order.id} saved={orderServices(order)} />}
+      {showsOrderServices(order) && <OrderServices orderId={order.id} saved={orderServices(order)} />}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">

@@ -54,6 +54,13 @@ describe("saveOrderServices", () => {
     ])
   })
 
+  it("gives a home delivery's services as booked, without extended storage", async () => {
+    const homeOption = { id: "so_3", provider_id: "matkahuolto_matkahuolto", data: { id: "home_parcel", matkahuolto_services: { SP1: true } } }
+    const d = deps({ ...order, shipping_methods: [{ id: "sm_3", shipping_option_id: "so_3", data: {} }] }, [homeOption])
+
+    await expect(saveOrderServices("order_1", d)).resolves.toEqual(["EK", "IR18"])
+  })
+
   it("changes nothing on a method that has its services and parcel already", async () => {
     const d = deps({
       ...order,

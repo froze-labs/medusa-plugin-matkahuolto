@@ -45,6 +45,11 @@ describe("matkahuoltoOptionsOfLocation", () => {
 })
 
 describe("orderServices", () => {
+  it("leaves out extended storage on a home delivery, as it isn't booked there", () => {
+    const order = { shipping_methods: [{ data: { matkahuolto_product: "home_parcel", matkahuolto_services: ["SP1", "IR18"] } }] }
+    expect(orderServices(order)).toEqual(["IR18"])
+  })
+
   it("reads the services saved on the order's Matkahuolto shipping method", () => {
     const order = {
       shipping_methods: [

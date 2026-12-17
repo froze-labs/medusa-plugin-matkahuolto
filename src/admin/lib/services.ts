@@ -48,13 +48,17 @@ export function matkahuoltoOptionsOfLocation(location: LocationLike): LocationOp
 }
 
 /**
- * The services saved on the order's Matkahuolto shipping methods, joined. Null if any of them
+ * The services saved on the order's Matkahuolto shipping methods, as they'd be booked, joined. Null if any of them
  * hasn't been worked out, as that one's parcel can't be booked yet.
  */
 export function orderServices(order: { shipping_methods?: { data?: Data | null }[] | null }): AdditionalServiceCode[] | null {
   const methods = (order.shipping_methods ?? []).filter((m) => methodProduct(m.data) !== null)
   if (methods.length === 0) return null
-  const saved = methods.map((m) => savedServices(m.data))
+  // As booked: a home delivery or business parcel drops extended storage.
+  const saved = methods.map((m) => {
+    const services = savedServices(m.data)
+    return services && servicesForProduct(methodProduct(m.data)!, services)
+  })
   return saved.every((list) => list !== null) ? combineServices(...(saved as AdditionalServiceCode[][])) : null
 }
 

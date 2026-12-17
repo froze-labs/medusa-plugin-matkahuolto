@@ -112,3 +112,8 @@ export function addressDeliveriesFromOrder(order: {
     .map((method) => methodProduct(method.data))
     .filter((product): product is "home_parcel" | "business_parcel" => product === "home_parcel" || product === "business_parcel")
 }
+
+/** Whether the order card shows the order's additional services: any Matkahuolto parcel the plugin can book. */
+export function showsOrderServices(order: { shipping_methods?: ShippingMethodLike[] | null }): boolean {
+  return (order.shipping_methods ?? []).some((method) => methodProduct(method.data) !== null)
+}
