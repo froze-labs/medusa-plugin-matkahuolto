@@ -25,9 +25,11 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     expect(MatkahuoltoFulfillmentProviderService.identifier).toBe("matkahuolto")
   })
 
-  it("offers a pickup-point parcel option and a return parcel option", async () => {
+  it("offers pickup-point parcel, home delivery, business parcel and return parcel options", async () => {
     await expect(service.getFulfillmentOptions()).resolves.toEqual([
       { id: "pickup_point_parcel", name: "Matkahuolto pickup-point parcel" },
+      { id: "home_parcel", name: "Matkahuolto home delivery" },
+      { id: "business_parcel", name: "Matkahuolto business parcel" },
       { id: "return_parcel", name: "Matkahuolto return parcel", is_return: true },
     ])
   })
@@ -35,6 +37,8 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
   it("accepts only its own shipping option data", async () => {
     await expect(service.validateOption({ id: "pickup_point_parcel" })).resolves.toBe(true)
     await expect(service.validateOption({ id: "return_parcel" })).resolves.toBe(true)
+    await expect(service.validateOption({ id: "home_parcel" })).resolves.toBe(true)
+    await expect(service.validateOption({ id: "business_parcel" })).resolves.toBe(true)
     await expect(service.validateOption({ id: "home_delivery" })).resolves.toBe(false)
     await expect(service.validateOption({})).resolves.toBe(false)
   })
@@ -70,8 +74,19 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       )
 
       expect(getById).toHaveBeenCalledWith("9001")
-      expect(data).toEqual({ pickup_point_id: "9001", pickup_point: point })
+      expect(data).toEqual({ pickup_point_id: "9001", pickup_point: point, matkahuolto_product: "pickup_point_parcel" })
     })
+
+    it.each(["home_parcel", "business_parcel"])(
+      "stores only the product for %s, ignoring a pickup point the storefront sends",
+      async (product) => {
+        const getById = jest.fn()
+        const provider = withClient(getById)
+        const data = await provider.validateFulfillmentData({ id: product }, { pickup_point_id: "7", note: "dropped" }, {} as any)
+        expect(data).toEqual({ matkahuolto_product: product })
+        expect(getById).not.toHaveBeenCalled()
+      }
+    )
 
     it.each([[{}], [{ pickup_point_id: "" }], [{ pickup_point_id: 9001 }]])(
       "requires a pickup point id (%j)",
@@ -183,7 +198,12 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
         data: {
           ...data,
           booked_with_matkahuolto: true,
-          matkahuolto: { shipment_number: "MH000000001FI", parcel_numbers: ["MH000000001FI"], additional_services: [] },
+          matkahuolto: {
+            shipment_number: "MH000000001FI",
+            parcel_numbers: ["MH000000001FI"],
+            additional_services: [],
+            product: "pickup_point_parcel",
+          },
           matkahuolto_label_pdf: { file_name: "MH000000001FI.pdf", base64: "JVBERi0xLjQK" },
         },
         labels: [{ tracking_number: "MH000000001FI", tracking_url: "", label_url: "" }],
@@ -202,11 +222,70 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       expect(book.mock.calls[0][0].shipments[0].parties.receiver.email).toBe("customer@example.com")
     })
 
-    it("refuses a fulfillment without a pickup point before contacting Matkahuolto", async () => {
+    it("refuses a pickup-point parcel without a pickup point before contacting Matkahuolto", async () => {
       const book = jest.fn()
       await expect(
-        withShipments({ book }).createFulfillment({}, items, order as any, fulfillment as any)
+        withShipments({ book }).createFulfillment(
+          { matkahuolto_product: "pickup_point_parcel", matkahuolto_services: [] },
+          items,
+          order as any,
+          fulfillment as any
+        )
       ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining("pickup point") })
+      expect(book).not.toHaveBeenCalled()
+    })
+
+    it("refuses a shipping method that doesn't say which parcel to book", async () => {
+      const book = jest.fn()
+      await expect(
+        withShipments({ book }).createFulfillment({ matkahuolto_services: [] }, items, order as any, fulfillment as any)
+      ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining("Work out services") })
+      expect(book).not.toHaveBeenCalled()
+    })
+
+    it("books home delivery to the shipping address, without extended storage", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH2", parcelNumbers: ["MH2"], label: null })
+      const result = await withShipments({ book }).createFulfillment(
+        { matkahuolto_product: "home_parcel", matkahuolto_services: ["EK", "SP1"] },
+        items,
+        order as any,
+        fulfillment as any
+      )
+      const [shipment] = book.mock.calls[0][0].shipments
+      expect(shipment.productCode).toBe("34")
+      expect(shipment.parties).not.toHaveProperty("destinationServicePoint")
+      expect(shipment.additionalServices).toEqual([{ additionalServiceCode: "EK" }])
+      expect(result.data).toMatchObject({ matkahuolto: { product: "home_parcel", additional_services: ["EK"] } })
+    })
+
+    it("books a business parcel to the address's company", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH3", parcelNumbers: ["MH3"], label: null })
+      await withShipments({ book }).createFulfillment(
+        { matkahuolto_product: "business_parcel", matkahuolto_services: [] },
+        items,
+        order as any,
+        { delivery_address: { ...fulfillment.delivery_address, company: "Testiyritys Oy" } } as any
+      )
+      const [shipment] = book.mock.calls[0][0].shipments
+      expect(shipment.productCode).toBe("30")
+      expect(shipment.parties.receiver.name).toBe("Testiyritys Oy")
+    })
+
+    it.each([
+      ["address_1", "street address"],
+      ["postal_code", "postal code"],
+      ["city", "city"],
+    ])("refuses home delivery to an address without %s", async (field, words) => {
+      const book = jest.fn()
+      const address = { ...fulfillment.delivery_address, [field]: " " }
+      await expect(
+        withShipments({ book }).createFulfillment(
+          { matkahuolto_product: "home_parcel", matkahuolto_services: [] },
+          items,
+          order as any,
+          { delivery_address: address } as any
+        )
+      ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining(words) })
       expect(book).not.toHaveBeenCalled()
     })
 

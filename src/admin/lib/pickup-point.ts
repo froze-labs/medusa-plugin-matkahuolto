@@ -1,3 +1,4 @@
+import { methodProduct } from "../../lib/shipments/products"
 export type OrderPickupPoint = {
   id: string
   name: string
@@ -101,4 +102,18 @@ export function shipmentsFromOrder(order: { fulfillments?: FulfillmentLike[] | n
     })
   }
   return shipments
+}
+
+/** The order's Matkahuolto parcels that go to the shipping address: home delivery and business parcels. */
+export function addressDeliveriesFromOrder(order: {
+  shipping_methods?: ShippingMethodLike[] | null
+}): ("home_parcel" | "business_parcel")[] {
+  return (order.shipping_methods ?? [])
+    .map((method) => methodProduct(method.data))
+    .filter((product): product is "home_parcel" | "business_parcel" => product === "home_parcel" || product === "business_parcel")
+}
+
+/** Whether the order card shows the order's additional services: any Matkahuolto parcel the plugin can book. */
+export function showsOrderServices(order: { shipping_methods?: ShippingMethodLike[] | null }): boolean {
+  return (order.shipping_methods ?? []).some((method) => methodProduct(method.data) !== null)
 }

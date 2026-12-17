@@ -6,11 +6,13 @@ type Props = {
   /** Unique per form on the page, for the checkboxes' ids. */
   id: string
   initial: AdditionalServiceCode[]
+  /** The services to offer; all of them when left out. */
+  codes?: AdditionalServiceCode[]
   onSave: (codes: AdditionalServiceCode[]) => Promise<void>
 }
 
 /** A checkbox per Matkahuolto additional service, saved with one button. */
-export const ServiceCheckboxes = ({ id, initial, onSave }: Props) => {
+export const ServiceCheckboxes = ({ id, initial, codes: offered, onSave }: Props) => {
   const [codes, setCodes] = useState<AdditionalServiceCode[]>(initial)
   const [saving, setSaving] = useState(false)
   const changed = codes.join() !== initial.join()
@@ -34,7 +36,7 @@ export const ServiceCheckboxes = ({ id, initial, onSave }: Props) => {
 
   return (
     <div className="flex flex-col gap-y-2">
-      {ADDITIONAL_SERVICES.map(({ code, label }) => (
+      {ADDITIONAL_SERVICES.filter(({ code }) => !offered || offered.includes(code)).map(({ code, label }) => (
         <div key={code} className="flex items-center gap-x-2">
           <Checkbox
             id={`${id}-${code}`}

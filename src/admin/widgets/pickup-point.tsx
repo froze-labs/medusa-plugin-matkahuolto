@@ -5,7 +5,8 @@ import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
 import { adminFetch } from "../lib/api"
 import { openLabel } from "../lib/open-label"
-import { pickupPointsFromOrder, shipmentsFromOrder } from "../lib/pickup-point"
+import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder, showsOrderServices } from "../lib/pickup-point"
+import { OUTGOING_PRODUCTS } from "../../lib/shipments/products"
 import { orderServices } from "../lib/services"
 
 const labels = (codes: string[]) => (codes.length > 0 ? codes.map(serviceLabel).join(", ") : "None")
@@ -55,14 +56,26 @@ const OrderServices = ({ orderId, saved }: { orderId: string; saved: AdditionalS
 
 const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
   const points = pickupPointsFromOrder(order)
+  const deliveries = addressDeliveriesFromOrder(order)
   const shipments = shipmentsFromOrder(order as Parameters<typeof shipmentsFromOrder>[0])
-  if (points.length === 0 && shipments.length === 0) return null
+  if (points.length === 0 && deliveries.length === 0 && shipments.length === 0) return null
+
+  // A pickup point names the card; otherwise the order's home delivery or business parcel does.
+  const heading =
+    points.length > 0 || deliveries.length === 0 ? "Matkahuolto pickup point" : OUTGOING_PRODUCTS[deliveries[0]].name
 
   return (
     <Container className="divide-y p-0">
       <div className="px-6 py-4">
-        <Heading level="h2">Matkahuolto pickup point</Heading>
+        <Heading level="h2">{heading}</Heading>
       </div>
+      {points.length === 0 && deliveries.length > 0 && (
+        <div className="px-6 py-4">
+          <Text size="small" leading="compact" className="text-ui-fg-subtle">
+            Delivered to the order&apos;s shipping address.
+          </Text>
+        </div>
+      )}
       {points.map((point) => (
         <div key={point.id} className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact">
@@ -97,7 +110,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
         </div>
       ))}
-      {points.length > 0 && <OrderServices orderId={order.id} saved={orderServices(order)} />}
+      {showsOrderServices(order) && <OrderServices orderId={order.id} saved={orderServices(order)} />}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">

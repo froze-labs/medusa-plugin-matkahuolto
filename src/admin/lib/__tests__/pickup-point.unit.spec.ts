@@ -1,4 +1,4 @@
-import { pickupPointsFromOrder, shipmentsFromOrder } from "../pickup-point"
+import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder, showsOrderServices } from "../pickup-point"
 
 describe("pickupPointsFromOrder", () => {
   it("reads the pickup point stored on shipping methods", () => {
@@ -92,5 +92,38 @@ describe("shipmentsFromOrder", () => {
   it("handles orders without fulfillments", () => {
     expect(shipmentsFromOrder({})).toEqual([])
     expect(shipmentsFromOrder({ fulfillments: null })).toEqual([])
+  })
+})
+
+describe("addressDeliveriesFromOrder", () => {
+  it("lists the order's home deliveries and business parcels", () => {
+    expect(
+      addressDeliveriesFromOrder({
+        shipping_methods: [{ data: { matkahuolto_product: "home_parcel" } }, { data: { matkahuolto_product: "business_parcel" } }],
+      })
+    ).toEqual(["home_parcel", "business_parcel"])
+  })
+
+  it("is empty for a pickup-point order and for other shipping methods", () => {
+    expect(addressDeliveriesFromOrder({ shipping_methods: [{ data: { pickup_point_id: "8149" } }, { data: {} }] })).toEqual([])
+    expect(addressDeliveriesFromOrder({})).toEqual([])
+  })
+})
+
+describe("showsOrderServices", () => {
+  it("shows the order's services for a home delivery, so they can be worked out", () => {
+    expect(showsOrderServices({ shipping_methods: [{ data: { matkahuolto_product: "home_parcel" } }] })).toBe(true)
+  })
+
+  it("shows the order's services for a business parcel", () => {
+    expect(showsOrderServices({ shipping_methods: [{ data: { matkahuolto_product: "business_parcel" } }] })).toBe(true)
+  })
+
+  it("shows the order's services for a pickup-point parcel", () => {
+    expect(showsOrderServices({ shipping_methods: [{ data: { pickup_point_id: "9001" } }] })).toBe(true)
+  })
+
+  it("hides them on an order with no Matkahuolto delivery", () => {
+    expect(showsOrderServices({ shipping_methods: [{ data: {} }] })).toBe(false)
   })
 })

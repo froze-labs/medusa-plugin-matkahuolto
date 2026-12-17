@@ -1,3 +1,4 @@
+import { isOutgoingProduct, methodProduct, PRODUCT_KEY, servicesForProduct } from "./products"
 import {
   type AdditionalServiceCode,
   combineServices,
@@ -35,7 +36,7 @@ const isMatkahuolto = (option: ShippingOption) => (option.provider_id ?? "").sta
  * `addNewItems`, the services of the order's current products are added to them, for items added
  * after the order was placed. Saved services are never removed.
  *
- * Returns all the order's services, or null when it has no Matkahuolto shipping method.
+ * Returns all the order's services as they'd be booked, or null when it has no Matkahuolto shipping method.
  */
 export async function saveOrderServices(
   orderId: string,
@@ -85,9 +86,18 @@ export async function saveOrderServices(
       const option = matkahuoltoOptions.get(method.shipping_option_id!)
       services = combineServices(selectedServices(option?.data?.[SERVICES_KEY]), productServices)
     }
-    all.push(services)
-    if (!saved || services.join() !== saved.join()) {
-      updates.push({ id: method.id, data: { ...(method.data ?? {}), [SERVICES_KEY]: services } })
+    // Booking reads which parcel to book from the method: it is saved here too, from the shipping
+    // option, for methods that didn't get it at checkout.
+    const optionProduct = matkahuoltoOptions.get(method.shipping_option_id!)?.data?.id
+    const product = method.data?.[PRODUCT_KEY] === undefined && isOutgoingProduct(optionProduct) ? optionProduct : undefined
+    // Given back as booked: a home delivery or business parcel drops extended storage.
+    const booked = methodProduct({ ...(method.data ?? {}), ...(product ? { [PRODUCT_KEY]: product } : {}) })
+    all.push(booked ? servicesForProduct(booked, services) : services)
+    if (!saved || services.join() !== saved.join() || product) {
+      updates.push({
+        id: method.id,
+        data: { ...(method.data ?? {}), [SERVICES_KEY]: services, ...(product ? { [PRODUCT_KEY]: product } : {}) },
+      })
     }
   }
 

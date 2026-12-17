@@ -1,9 +1,10 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import type { AdditionalServiceCode } from "../additional-services"
 import type { BookingOptions } from "../options"
+import { OUTGOING_PRODUCTS, type OutgoingProduct } from "./products"
 
 /** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */
-export const PICKUP_POINT_PARCEL_PRODUCT = "80"
+export const PICKUP_POINT_PARCEL_PRODUCT = OUTGOING_PRODUCTS.pickup_point_parcel.code
 
 /** Matkahuolto's product code for a return parcel from a customer in Finland. */
 export const RETURN_PARCEL_PRODUCT = "81"
@@ -46,25 +47,34 @@ export type Receiver = {
 }
 
 /**
- * A booking of one pickup-point parcel. Matkahuolto bills the sender, whose customer number goes
- * on the sender: with payer code SENDER that is what Matkahuolto accepts. The pickup point is
- * the id from Matkahuolto's pickup-point search.
+ * A booking of one outgoing parcel: a pickup-point parcel, home delivery or a business parcel.
+ * Matkahuolto bills the sender, whose customer number goes on the sender: with payer code SENDER
+ * that is what Matkahuolto accepts. A pickup-point parcel goes to the pickup point (the id from
+ * Matkahuolto's pickup-point search); the others go to the receiver's address. A business parcel
+ * is addressed to the receiver's company when there is one.
  */
 export function buildShipmentRequest(input: {
   booking: BookingOptions
-  pickupPointId: string
-  receiver: Receiver
+  product: OutgoingProduct
+  pickupPointId?: string
+  receiver: Receiver & { company?: string }
   reference: string
   weightKg: number
   services: AdditionalServiceCode[]
 }): ShipmentRequest {
-  const { booking, receiver } = input
+  const { booking, receiver, product } = input
   const sender = booking.sender
+  const pickupPointId = input.pickupPointId?.trim() ?? ""
+  if (product === "pickup_point_parcel" && !pickupPointId) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "A pickup-point parcel needs a pickup point")
+  }
+  const company = receiver.company?.trim() ?? ""
+  const receiverName = product === "business_parcel" && company ? company : receiver.name
 
   return {
     shipments: [
       {
-        productCode: PICKUP_POINT_PARCEL_PRODUCT,
+        productCode: OUTGOING_PRODUCTS[product].code,
         payerCode: "SENDER",
         labelSize: booking.labelSize,
         parcelCount: 1,
@@ -88,7 +98,7 @@ export function buildShipmentRequest(input: {
             },
           }),
           receiver: withoutEmpty({
-            name: receiver.name,
+            name: receiverName,
             phoneNumber: receiver.phone,
             email: receiver.email,
             address: {
@@ -98,7 +108,7 @@ export function buildShipmentRequest(input: {
               country: receiver.address.country.toUpperCase(),
             },
           }),
-          destinationServicePoint: { servicePointCode: input.pickupPointId },
+          ...(product === "pickup_point_parcel" ? { destinationServicePoint: { servicePointCode: pickupPointId } } : {}),
         },
       },
     ],

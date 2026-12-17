@@ -28,7 +28,7 @@ describe("buildShipmentRequest", () => {
 
   it("builds a pickup-point parcel paid by the sender, as Matkahuolto accepts it", () => {
     expect(
-      buildShipmentRequest({ booking, pickupPointId: "8149", receiver, reference: "1001", weightKg: 1.5, services: [] })
+      buildShipmentRequest({ booking, product: "pickup_point_parcel", pickupPointId: "8149", receiver, reference: "1001", weightKg: 1.5, services: [] })
     ).toEqual({
       shipments: [
         {
@@ -63,7 +63,7 @@ describe("buildShipmentRequest", () => {
   it("leaves out contact details nobody gave", () => {
     const request = buildShipmentRequest({
       booking: { ...booking, sender: { ...booking.sender, phone: undefined, email: undefined }, labelSize: "PDF_A5" },
-      pickupPointId: "8149",
+      product: "pickup_point_parcel", pickupPointId: "8149",
       receiver: { name: "Teppo Testaaja", address: receiver.address },
       reference: "1001",
       weightKg: 0.25,
@@ -81,7 +81,7 @@ describe("buildShipmentRequest", () => {
   it("adds the parcel's additional services", () => {
     const request = buildShipmentRequest({
       booking,
-      pickupPointId: "8149",
+      product: "pickup_point_parcel", pickupPointId: "8149",
       receiver,
       reference: "1001",
       weightKg: 1.5,
@@ -91,6 +91,64 @@ describe("buildShipmentRequest", () => {
       { additionalServiceCode: "EK" },
       { additionalServiceCode: "IR18" },
     ])
+  })
+})
+
+describe("buildShipmentRequest for parcels to the receiver's address", () => {
+  const receiver = {
+    name: "Teppo Testaaja",
+    phone: "0401111111",
+    email: "teppo@example.com",
+    address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "fi" },
+  }
+  const base = { booking, receiver, reference: "1001", weightKg: 1.5, services: [] as const }
+
+  it("books home delivery as product 34, without a pickup point", () => {
+    const [shipment] = buildShipmentRequest({ ...base, services: [], product: "home_parcel" }).shipments
+    expect(shipment.productCode).toBe("34")
+    expect(shipment.parties).not.toHaveProperty("destinationServicePoint")
+    expect(shipment.parties.receiver).toEqual({
+      name: "Teppo Testaaja",
+      phoneNumber: "0401111111",
+      email: "teppo@example.com",
+      address: { streetAddress: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+    })
+  })
+
+  it("books a business parcel as product 30, to the company", () => {
+    const [shipment] = buildShipmentRequest({
+      ...base,
+      services: [],
+      product: "business_parcel",
+      receiver: { ...receiver, company: "Testiyritys Oy" },
+    }).shipments
+    expect(shipment.productCode).toBe("30")
+    expect(shipment.parties).not.toHaveProperty("destinationServicePoint")
+    expect(shipment.parties.receiver.name).toBe("Testiyritys Oy")
+  })
+
+  it("books a business parcel to the person when the address has no company", () => {
+    const [shipment] = buildShipmentRequest({
+      ...base,
+      services: [],
+      product: "business_parcel",
+      receiver: { ...receiver, company: " " },
+    }).shipments
+    expect(shipment.parties.receiver.name).toBe("Teppo Testaaja")
+  })
+
+  it("keeps the person as the receiver of home delivery even with a company", () => {
+    const [shipment] = buildShipmentRequest({
+      ...base,
+      services: [],
+      product: "home_parcel",
+      receiver: { ...receiver, company: "Testiyritys Oy" },
+    }).shipments
+    expect(shipment.parties.receiver.name).toBe("Teppo Testaaja")
+  })
+
+  it("refuses a pickup-point parcel without a pickup point", () => {
+    expect(() => buildShipmentRequest({ ...base, services: [], product: "pickup_point_parcel" })).toThrow(MedusaError)
   })
 })
 
