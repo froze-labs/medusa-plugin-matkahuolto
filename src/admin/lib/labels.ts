@@ -13,9 +13,18 @@ export type AdminLabelRow = {
 /** The most labels one PDF holds; the server refuses more. */
 export const MAX_LABELS_PER_PDF = 100
 
-/** The labels ticked when the list loads: those not printed yet that have a stored label. */
+/**
+ * The labels ticked when the list loads: those not printed yet that have a stored label, at most
+ * one PDF's worth, the lowest order numbers first.
+ */
 export function initialSelection(rows: AdminLabelRow[]): Set<string> {
-  return new Set(rows.filter((row) => row.printed_at === null && row.has_label).map((row) => row.fulfillment_id))
+  return new Set(
+    rows
+      .filter((row) => row.printed_at === null && row.has_label)
+      .sort((a, b) => a.display_id - b.display_id)
+      .slice(0, MAX_LABELS_PER_PDF)
+      .map((row) => row.fulfillment_id)
+  )
 }
 
 /** Whether **Download labels** can be clicked for the ticked labels, and why not. */

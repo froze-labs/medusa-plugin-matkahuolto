@@ -296,7 +296,8 @@ once. It lists the Matkahuolto shipments booked in the last 30 days, newest firs
 the customer, the shipment number and whether the label has been printed.
 
 - **Not printed** (the default) shows the labels not printed yet; **All** shows every shipment.
-- Labels not printed yet start ticked. Tick or untick any of them, then click
+- Labels not printed yet start ticked, up to 100, lowest order numbers first. Tick or untick any
+  of them, then click
   **Download labels**: you get one PDF with each label on its own page, in order-number order,
   up to 100 labels at a time.
 - The labels in the PDF are marked printed. A label downloaded from its order page is marked
@@ -457,7 +458,8 @@ Booking and labels:
 - The **Matkahuolto labels** page lists shipments booked in the last 30 days. Download older
   labels from their order page.
 - A label counts as printed once it has been downloaded, by any admin user. If a download fails
-  on the way, print the labels again from **All**.
+  on the way, print the labels again from **All**. If a label can't be marked printed, the PDF is
+  still given and the server logs which label it was; it stays under **Not printed**.
 
 Returns:
 

@@ -30,7 +30,11 @@ describe("GET /admin/matkahuolto/labels", () => {
     expect(graph).toHaveBeenCalledWith({
       entity: "fulfillment",
       fields: LABEL_FULFILLMENT_FIELDS,
-      filters: { created_at: { $gte: new Date("2026-11-17T12:00:00Z") }, canceled_at: null },
+      filters: {
+        provider_id: { $like: "matkahuolto_%" },
+        created_at: { $gte: new Date("2026-11-17T12:00:00Z") },
+        canceled_at: null,
+      },
     })
     expect(res.json).toHaveBeenCalledWith({
       labels: [

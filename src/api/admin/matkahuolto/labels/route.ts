@@ -17,7 +17,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const { data } = await query.graph({
     entity: "fulfillment",
     fields: LABEL_FULFILLMENT_FIELDS,
-    filters: { created_at: { $gte: since }, canceled_at: null },
+    // The provider filter keeps other providers' fulfillments out of the query; toLabelRow checks
+    // the exact prefix, as `_` is a wildcard in LIKE.
+    filters: { provider_id: { $like: "matkahuolto_%" }, created_at: { $gte: since }, canceled_at: null },
   })
 
   res.json({ labels: labelRows(data as any, { printed }) })

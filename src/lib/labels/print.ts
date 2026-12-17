@@ -7,18 +7,16 @@ type FulfillmentUpdater = {
 }
 
 /**
- * Marks a fulfillment's label printed. Medusa merges `data` on update, so the current data is
- * written back with only `matkahuolto.label_printed_at` added.
+ * Marks a fulfillment's label printed. Medusa merges `data` on update, so only
+ * `matkahuolto.label_printed_at` is written: other keys, changed meanwhile or not, are kept.
  */
 export async function markLabelPrinted(
-  fulfillment: { id: string; data?: Record<string, unknown> | null },
+  fulfillment: { id: string },
   fulfillments: FulfillmentUpdater,
   now: Date
 ): Promise<void> {
-  const data = fulfillment.data ?? {}
-  const booked = (data.matkahuolto ?? {}) as Record<string, unknown>
   await fulfillments.updateFulfillment(fulfillment.id, {
-    data: { ...data, matkahuolto: { ...booked, label_printed_at: now.toISOString() } },
+    data: { matkahuolto: { label_printed_at: now.toISOString() } },
   })
 }
 
@@ -26,12 +24,15 @@ export type PrintLabelsDeps = {
   query: { graph(config: Record<string, unknown>): Promise<{ data: unknown[] }> }
   files: { getAsBuffer(id: string): Promise<Buffer> }
   fulfillments: FulfillmentUpdater
+  logger?: { warn(message: string): void }
   now?: () => Date
 }
 
 /**
  * One PDF of the labels of the given fulfillments, in ascending order number, and marks them
- * printed. Nothing is marked unless every label could be read and combined.
+ * printed. Nothing is marked unless every label could be read and combined. A label that can't
+ * be marked is logged and left unmarked, and the PDF is still given: printing it again is safer
+ * than losing the PDF.
  */
 export async function printLabels(ids: string[], deps: PrintLabelsDeps): Promise<Uint8Array> {
   const unique = [...new Set(ids)]
@@ -81,8 +82,16 @@ export async function printLabels(ids: string[], deps: PrintLabelsDeps): Promise
   const combined = await combineLabels(pdfs)
 
   const now = (deps.now ?? (() => new Date()))()
-  for (const { fulfillment } of chosen) {
-    await markLabelPrinted(fulfillment, deps.fulfillments, now)
+  for (const { row, fulfillment } of chosen) {
+    try {
+      await markLabelPrinted(fulfillment, deps.fulfillments, now)
+    } catch (error) {
+      deps.logger?.warn(
+        `Matkahuolto: the label of ${fulfillment.id} (shipment ${row.shipment_number}) was printed but could not be marked printed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      )
+    }
   }
   return combined
 }

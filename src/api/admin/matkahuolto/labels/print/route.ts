@@ -17,6 +17,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
     files: req.scope.resolve(Modules.FILE),
     fulfillments: req.scope.resolve(Modules.FULFILLMENT),
+    logger: req.scope.resolve(ContainerRegistrationKeys.LOGGER),
   })
 
   res.setHeader("Content-Type", "application/pdf")

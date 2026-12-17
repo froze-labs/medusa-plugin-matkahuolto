@@ -19,6 +19,14 @@ describe("initialSelection", () => {
     expect([...initialSelection(rows)]).toEqual(["ful_1"])
   })
 
+  it("ticks at most 100, the lowest order numbers first, so a long backlog can be printed at once", () => {
+    const rows = Array.from({ length: 101 }, (_, i) => row(`ful_${i}`, { display_id: 2000 - i }))
+    const selected = initialSelection(rows)
+    expect(selected.size).toBe(100)
+    expect(selected.has("ful_0")).toBe(false)
+    expect(selected.has("ful_100")).toBe(true)
+  })
+
   it("ticks the new unprinted set after a print", () => {
     const before = [row("ful_1"), row("ful_2")]
     const after = [row("ful_1", { printed_at: "2026-12-17T12:00:00.000Z" }), row("ful_2", { printed_at: "2026-12-17T12:00:00.000Z" }), row("ful_4")]

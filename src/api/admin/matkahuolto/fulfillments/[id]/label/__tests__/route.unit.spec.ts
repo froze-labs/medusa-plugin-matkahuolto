@@ -27,7 +27,7 @@ describe("GET /admin/matkahuolto/fulfillments/:id/label", () => {
 
     expect(res.json).toHaveBeenCalledWith({ url: "https://files.example.com/label.pdf" })
     expect(updateFulfillment).toHaveBeenCalledWith("ful_1", {
-      data: { ...data, matkahuolto: { ...data.matkahuolto, label_printed_at: "2026-12-17T12:00:00.000Z" } },
+      data: { matkahuolto: { label_printed_at: "2026-12-17T12:00:00.000Z" } },
     })
   })
 

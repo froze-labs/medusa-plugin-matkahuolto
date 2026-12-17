@@ -47,8 +47,9 @@ describe("printLabels", () => {
     expect(graph).toHaveBeenCalledWith(expect.objectContaining({ entity: "fulfillment", filters: { id: ["ful_b", "ful_a"] } }))
     expect(getAsBuffer.mock.calls.map(([id]) => id)).toEqual(["file_ful_a", "file_ful_b"])
     expect(combined.getPages().map((page) => Math.round(page.getWidth()))).toEqual([201, 202])
+    // Medusa merges data on update: only the new key is written, so nothing else is overwritten.
     expect(updateFulfillment).toHaveBeenCalledWith("ful_a", {
-      data: { ...a.data, matkahuolto: { ...a.data.matkahuolto, label_printed_at: "2026-12-17T12:00:00.000Z" } },
+      data: { matkahuolto: { label_printed_at: "2026-12-17T12:00:00.000Z" } },
     })
     expect(updateFulfillment).toHaveBeenCalledTimes(2)
   })
@@ -64,6 +65,24 @@ describe("printLabels", () => {
       message: expect.stringContaining("ful_a"),
     })
     expect(updateFulfillment).not.toHaveBeenCalled()
+  })
+
+  it("still gives the PDF when a label can't be marked printed, and logs which", async () => {
+    const { deps: d, updateFulfillment } = deps([fulfillment("ful_a", 1043), fulfillment("ful_b", 1044)], {
+      file_ful_a: await onePagePdf(201),
+      file_ful_b: await onePagePdf(202),
+    })
+    updateFulfillment.mockImplementation(async (id: string) => {
+      if (id === "ful_a") throw new Error("database down")
+      return {}
+    })
+    const logger = { warn: jest.fn() }
+
+    const combined = await PDFDocument.load(await printLabels(["ful_a", "ful_b"], { ...d, logger } as any))
+
+    expect(combined.getPageCount()).toBe(2)
+    expect(updateFulfillment).toHaveBeenCalledWith("ful_b", expect.anything())
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("ful_a"))
   })
 
   it("refuses no labels and more than 100", async () => {
