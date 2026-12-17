@@ -21,7 +21,8 @@ import {
   servicesForProduct,
 } from "../../lib/shipments/products"
 import { buildShipmentRequest, fulfilledLineQuantities, shipmentWeightKg } from "../../lib/shipments/request"
-import { dangerousGoodsProblem, hazardousEntries, type DangerousItem } from "../../lib/shipments/dangerous-goods"
+import { dangerousGoodsProblem, type DangerousItem } from "../../lib/shipments/dangerous-goods"
+import { hazardousEntries } from "../../lib/shipments/hazardous-materials"
 import { savedDangerousGoods } from "../../lib/shipments/order-dangerous-goods"
 import type { ParcelInput } from "../../lib/shipments/parcels"
 import { parcelsSchema } from "../../lib/shipments/parcels-schema"

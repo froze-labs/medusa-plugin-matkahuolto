@@ -2,7 +2,8 @@ import { MedusaError } from "@medusajs/framework/utils"
 import type { AdditionalServiceCode } from "../additional-services"
 import type { BookingOptions } from "../options"
 import { OUTGOING_PRODUCTS, type OutgoingProduct } from "./products"
-import type { DangerousGoodsType, HazardousMaterial } from "./dangerous-goods"
+import type { DangerousGoodsType } from "./dangerous-goods"
+import type { HazardousMaterial } from "./hazardous-materials"
 import { parcelVolumeM3, type ParcelInput } from "./parcels"
 
 /** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */

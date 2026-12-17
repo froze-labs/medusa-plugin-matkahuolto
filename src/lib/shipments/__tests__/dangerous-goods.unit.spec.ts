@@ -1,7 +1,7 @@
+import { hazardousEntries } from "../hazardous-materials"
 import {
   DANGEROUS_GOODS_KEY,
   dangerousGoodsProblem,
-  hazardousEntries,
   parseDangerousGoods,
   type DangerousGoods,
   type DangerousItem,
