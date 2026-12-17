@@ -24,6 +24,8 @@ export type OutgoingProductInfo = {
   toCompany: boolean
   /** Matkahuolto's weight limit for the product, when the plugin checks one. */
   maxWeightKg?: number
+  /** Always one parcel per shipment. */
+  singleParcel?: true
 }
 
 /** Each outgoing option's Matkahuolto product and how it is booked. */
@@ -31,8 +33,8 @@ export const OUTGOING_PRODUCTS: Record<OutgoingProduct, OutgoingProductInfo> = {
   pickup_point_parcel: { code: "80", name: "Matkahuolto pickup-point parcel", pickupPoint: true, international: false, toCompany: false },
   home_parcel: { code: "34", name: "Matkahuolto home delivery", pickupPoint: false, international: false, toCompany: false },
   business_parcel: { code: "30", name: "Matkahuolto business parcel", pickupPoint: false, international: false, toCompany: true },
-  xxs_parcel: { code: "84", name: "Matkahuolto XXS parcel", pickupPoint: true, international: false, toCompany: false, maxWeightKg: 30 },
-  xxs_letterbox: { code: "37", name: "Matkahuolto XXS letterbox parcel", pickupPoint: false, international: false, toCompany: false, maxWeightKg: 1 },
+  xxs_parcel: { code: "84", name: "Matkahuolto XXS parcel", pickupPoint: true, international: false, toCompany: false, maxWeightKg: 30, singleParcel: true },
+  xxs_letterbox: { code: "37", name: "Matkahuolto XXS letterbox parcel", pickupPoint: false, international: false, toCompany: false, maxWeightKg: 1, singleParcel: true },
   international_pickup_point_parcel: {
     code: "95",
     name: "Matkahuolto international pickup-point parcel",
