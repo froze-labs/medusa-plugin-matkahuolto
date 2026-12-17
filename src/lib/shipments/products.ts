@@ -1,21 +1,71 @@
 import type { AdditionalServiceCode } from "../additional-services"
 
 /** The fulfillment options that send a parcel to the customer. */
-export type OutgoingProduct = "pickup_point_parcel" | "home_parcel" | "business_parcel"
+export type OutgoingProduct =
+  | "pickup_point_parcel"
+  | "home_parcel"
+  | "business_parcel"
+  | "xxs_parcel"
+  | "xxs_letterbox"
+  | "international_pickup_point_parcel"
+  | "international_business_parcel"
+  | "international_home_parcel"
 
-/** Each outgoing option's Matkahuolto product code and the name the admin shows. */
-export const OUTGOING_PRODUCTS: Record<OutgoingProduct, { code: string; name: string }> = {
-  pickup_point_parcel: { code: "80", name: "Matkahuolto pickup-point parcel" },
-  home_parcel: { code: "34", name: "Matkahuolto home delivery" },
-  business_parcel: { code: "30", name: "Matkahuolto business parcel" },
+export type OutgoingProductInfo = {
+  /** Matkahuolto's product code. */
+  code: string
+  /** The name the admin shows. */
+  name: string
+  /** Goes to a pickup point the customer chose; otherwise to the shipping address. */
+  pickupPoint: boolean
+  /** Goes to an address outside Finland; otherwise to one in Finland. */
+  international: boolean
+  /** Addressed to the receiver's company when the address has one. */
+  toCompany: boolean
+  /** Matkahuolto's weight limit for the product, when the plugin checks one. */
+  maxWeightKg?: number
+}
+
+/** Each outgoing option's Matkahuolto product and how it is booked. */
+export const OUTGOING_PRODUCTS: Record<OutgoingProduct, OutgoingProductInfo> = {
+  pickup_point_parcel: { code: "80", name: "Matkahuolto pickup-point parcel", pickupPoint: true, international: false, toCompany: false },
+  home_parcel: { code: "34", name: "Matkahuolto home delivery", pickupPoint: false, international: false, toCompany: false },
+  business_parcel: { code: "30", name: "Matkahuolto business parcel", pickupPoint: false, international: false, toCompany: true },
+  xxs_parcel: { code: "84", name: "Matkahuolto XXS parcel", pickupPoint: true, international: false, toCompany: false, maxWeightKg: 30 },
+  xxs_letterbox: { code: "37", name: "Matkahuolto XXS letterbox parcel", pickupPoint: false, international: false, toCompany: false, maxWeightKg: 1 },
+  international_pickup_point_parcel: {
+    code: "95",
+    name: "Matkahuolto international pickup-point parcel",
+    pickupPoint: true,
+    international: true,
+    toCompany: false,
+  },
+  international_business_parcel: {
+    code: "96",
+    name: "Matkahuolto international business parcel",
+    pickupPoint: false,
+    international: true,
+    toCompany: true,
+  },
+  international_home_parcel: {
+    code: "97",
+    name: "Matkahuolto international home delivery",
+    pickupPoint: false,
+    international: true,
+    toCompany: false,
+  },
 }
 
 export function isOutgoingProduct(value: unknown): value is OutgoingProduct {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(OUTGOING_PRODUCTS, value)
 }
 
-/** The services sent with a product: extended storage only with pickup-point parcels. */
+/**
+ * The services sent with a product: all of them with pickup-point parcels, all but extended
+ * storage with other parcels in Finland, and none with parcels sent abroad.
+ */
 export function servicesForProduct(product: OutgoingProduct, services: AdditionalServiceCode[]): AdditionalServiceCode[] {
+  if (OUTGOING_PRODUCTS[product].international) return []
   return product === "pickup_point_parcel" ? services : services.filter((code) => code !== "SP1")
 }
 

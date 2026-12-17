@@ -3,8 +3,8 @@ import { isOutgoingProduct, methodProduct, OUTGOING_PRODUCTS, servicesForProduct
 describe("outgoing products", () => {
   it("maps each option to Matkahuolto's product code", () => {
     expect(OUTGOING_PRODUCTS.pickup_point_parcel.code).toBe("80")
-    expect(OUTGOING_PRODUCTS.home_parcel).toEqual({ code: "34", name: "Matkahuolto home delivery" })
-    expect(OUTGOING_PRODUCTS.business_parcel).toEqual({ code: "30", name: "Matkahuolto business parcel" })
+    expect(OUTGOING_PRODUCTS.home_parcel).toMatchObject({ code: "34", name: "Matkahuolto home delivery" })
+    expect(OUTGOING_PRODUCTS.business_parcel).toMatchObject({ code: "30", name: "Matkahuolto business parcel" })
   })
 
   it("knows only the outgoing options", () => {
@@ -33,5 +33,32 @@ describe("methodProduct", () => {
     expect(methodProduct({})).toBeNull()
     expect(methodProduct({ matkahuolto_product: "return_parcel" })).toBeNull()
     expect(methodProduct(null)).toBeNull()
+  })
+})
+
+describe("XXS and international products", () => {
+  it("names every product's code", () => {
+    expect(Object.fromEntries(Object.entries(OUTGOING_PRODUCTS).map(([id, p]) => [id, p.code]))).toEqual({
+      pickup_point_parcel: "80",
+      home_parcel: "34",
+      business_parcel: "30",
+      xxs_parcel: "84",
+      xxs_letterbox: "37",
+      international_pickup_point_parcel: "95",
+      international_business_parcel: "96",
+      international_home_parcel: "97",
+    })
+  })
+
+  it("sends no additional services with international parcels", () => {
+    expect(servicesForProduct("international_home_parcel", ["EK", "IR18"])).toEqual([])
+  })
+
+  it("drops extended storage for XXS parcels", () => {
+    expect(servicesForProduct("xxs_parcel", ["SP1", "EK"])).toEqual(["EK"])
+  })
+
+  it("reads a saved XXS product", () => {
+    expect(methodProduct({ matkahuolto_product: "xxs_parcel", pickup_point_id: "7" })).toBe("xxs_parcel")
   })
 })
