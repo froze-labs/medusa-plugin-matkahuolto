@@ -23,7 +23,8 @@ import {
 import { buildShipmentRequest, fulfilledLineQuantities, shipmentWeightKg } from "../../lib/shipments/request"
 import { dangerousGoodsProblem, hazardousEntries, type DangerousItem } from "../../lib/shipments/dangerous-goods"
 import { savedDangerousGoods } from "../../lib/shipments/order-dangerous-goods"
-import { parcelsSchema, type ParcelInput } from "../../lib/shipments/parcels"
+import type { ParcelInput } from "../../lib/shipments/parcels"
+import { parcelsSchema } from "../../lib/shipments/parcels-schema"
 import type {
   CreateFulfillmentResult,
   CreateShippingOptionDTO,

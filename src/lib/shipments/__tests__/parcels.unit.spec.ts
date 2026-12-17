@@ -1,4 +1,5 @@
-import { evenSplitKg, MAX_PARCELS, parcelsSchema, parcelVolumeM3 } from "../parcels"
+import { evenSplitKg, MAX_PARCELS, parcelVolumeM3 } from "../parcels"
+import { parcelsSchema } from "../parcels-schema"
 
 const box = (weight_kg = 1.2) => ({ weight_kg, length_cm: 30, width_cm: 20, height_cm: 15 })
 

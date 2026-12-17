@@ -1,22 +1,8 @@
-import { z } from "@medusajs/framework/zod"
-
 /** A parcel the packer enters: its weight and box size. */
 export type ParcelInput = { weight_kg: number; length_cm: number; width_cm: number; height_cm: number }
 
 /** The most parcels one shipment can be booked in from the admin. */
 export const MAX_PARCELS = 10
-
-const positive = z.number().finite().positive()
-
-export const parcelSchema = z.object({
-  weight_kg: positive,
-  length_cm: positive,
-  width_cm: positive,
-  height_cm: positive,
-})
-
-/** A multi-parcel shipment: 2 to {@link MAX_PARCELS} parcels. */
-export const parcelsSchema = z.array(parcelSchema).min(2).max(MAX_PARCELS)
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000
 
