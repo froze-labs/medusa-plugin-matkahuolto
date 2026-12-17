@@ -69,6 +69,11 @@ export function servicesForProduct(product: OutgoingProduct, services: Additiona
   return product === "pickup_point_parcel" ? services : services.filter((code) => code !== "SP1")
 }
 
+/** Services that stop a product being booked: age checks, which aren't available abroad. */
+export function servicesBlockingProduct(product: OutgoingProduct, services: AdditionalServiceCode[]): AdditionalServiceCode[] {
+  return OUTGOING_PRODUCTS[product].international ? services.filter((code) => code === "IR18" || code === "IR20") : []
+}
+
 /** The shipping-method key that says which parcel to book. */
 export const PRODUCT_KEY = "matkahuolto_product"
 

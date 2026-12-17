@@ -17,6 +17,7 @@ import {
   methodProduct,
   OUTGOING_PRODUCTS,
   PRODUCT_KEY,
+  servicesBlockingProduct,
   servicesForProduct,
 } from "../../lib/shipments/products"
 import { buildShipmentRequest, shipmentWeightKg } from "../../lib/shipments/request"
@@ -175,7 +176,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
           'can\'t be booked. Open the order in the admin and choose "Work out services".'
       )
     }
-    if (info.international && saved.some((code) => code === "IR18" || code === "IR20")) {
+    if (servicesBlockingProduct(product, saved).length > 0) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         `Age verification isn't available for parcels sent abroad, so this order can't be booked as ${info.name}`

@@ -5,7 +5,7 @@ import {
   savedServices,
   SERVICES_KEY,
 } from "../../lib/additional-services"
-import { isOutgoingProduct, methodProduct, servicesForProduct } from "../../lib/shipments/products"
+import { isOutgoingProduct, methodProduct, servicesBlockingProduct, servicesForProduct } from "../../lib/shipments/products"
 
 type Data = Record<string, unknown>
 
@@ -69,4 +69,17 @@ export function orderServices(order: { shipping_methods?: { data?: Data | null }
 export function servicesForOption(data: Data | null | undefined): AdditionalServiceCode[] {
   const codes = ADDITIONAL_SERVICES.map((service) => service.code)
   return isOutgoingProduct(data?.id) ? servicesForProduct(data.id, codes) : codes
+}
+
+/**
+ * The services saved on the order's Matkahuolto shipping methods that stop a parcel being
+ * booked: age checks on a parcel sent abroad.
+ */
+export function servicesBlockingBooking(order: { shipping_methods?: { data?: Data | null }[] | null }): AdditionalServiceCode[] {
+  const blocking = (order.shipping_methods ?? []).flatMap((m) => {
+    const product = methodProduct(m.data)
+    const saved = savedServices(m.data)
+    return product && saved ? servicesBlockingProduct(product, saved) : []
+  })
+  return combineServices(blocking)
 }

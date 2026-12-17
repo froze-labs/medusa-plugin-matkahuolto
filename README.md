@@ -359,7 +359,10 @@ A parcel gets the services of its shipping option and of all its products. If it
 checks, it gets only 20+. Extended storage is sent only with pickup-point parcels; on other
 parcels it is left out, and the stock location page doesn't offer it for those shipping options.
 International parcels get no additional services: handle with care is left out, and a parcel
-that needs age verification is refused. On home delivery and business parcels the label shows the age check.
+that needs age verification is refused. Checkout can't see the products' services, so such an
+order can still be placed; its order page says the parcel can't be booked with Matkahuolto. Ship
+it another way or cancel the order, and keep age-restricted products away from international
+options, e.g. with a separate shipping profile. On home delivery and business parcels the label shows the age check.
 
 The services are worked out from the cart when the order is placed and saved on the order, so the
 booking adds exactly the services the order was placed with. Later changes to the settings don't

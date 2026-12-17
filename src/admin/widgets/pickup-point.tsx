@@ -12,7 +12,7 @@ import {
   shipmentsFromOrder,
   showsOrderServices,
 } from "../lib/pickup-point"
-import { orderServices } from "../lib/services"
+import { orderServices, servicesBlockingBooking } from "../lib/services"
 
 const labels = (codes: string[]) => (codes.length > 0 ? codes.map(serviceLabel).join(", ") : "None")
 
@@ -66,6 +66,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
   if (points.length === 0 && deliveries.length === 0 && shipments.length === 0) return null
 
   const heading = orderCardHeading(order)
+  const blocking = servicesBlockingBooking(order)
 
   return (
     <Container className="divide-y p-0">
@@ -114,6 +115,14 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
         </div>
       ))}
       {showsOrderServices(order) && <OrderServices orderId={order.id} saved={orderServices(order)} />}
+      {blocking.length > 0 && (
+        <div className="px-6 py-4">
+          <Text size="small" leading="compact" className="text-ui-fg-error">
+            {labels(blocking)} isn&apos;t available for parcels sent abroad, so Matkahuolto can&apos;t book this
+            parcel. Ship it another way, or cancel the order.
+          </Text>
+        </div>
+      )}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">

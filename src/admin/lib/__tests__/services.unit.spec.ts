@@ -1,4 +1,11 @@
-import { matkahuoltoOptionsOfLocation, orderServices, servicesForOption, servicesSetting, withServices } from "../services"
+import {
+  matkahuoltoOptionsOfLocation,
+  orderServices,
+  servicesBlockingBooking,
+  servicesForOption,
+  servicesSetting,
+  withServices,
+} from "../services"
 
 describe("servicesSetting", () => {
   it("sets every service to true or false, so saving replaces the whole setting", () => {
@@ -96,5 +103,19 @@ describe("servicesForOption", () => {
 
   it("offers every service for pickup-point parcels", () => {
     expect(servicesForOption({ id: "pickup_point_parcel" })).toContain("SP1")
+  })
+})
+
+describe("servicesBlockingBooking", () => {
+  it("names the age checks saved on a parcel sent abroad, which stop it being booked", () => {
+    const order = {
+      shipping_methods: [{ data: { matkahuolto_product: "international_home_parcel", matkahuolto_services: ["EK", "IR18"] } }],
+    }
+    expect(servicesBlockingBooking(order)).toEqual(["IR18"])
+  })
+
+  it("is empty for a parcel in Finland with an age check", () => {
+    const order = { shipping_methods: [{ data: { matkahuolto_product: "home_parcel", matkahuolto_services: ["IR20"] } }] }
+    expect(servicesBlockingBooking(order)).toEqual([])
   })
 })
