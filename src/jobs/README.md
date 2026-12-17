@@ -1,3 +1,4 @@
 # Scheduled jobs
 
-Scheduled jobs (pickup-point sync, tracking polling) go here. See https://docs.medusajs.com/learn/fundamentals/scheduled-jobs
+- `matkahuolto-tracking.ts`: every 30 minutes, looks up tracking events for open outgoing
+  shipments (needs the `tracking` option).

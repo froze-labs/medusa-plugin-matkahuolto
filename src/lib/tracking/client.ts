@@ -1,4 +1,5 @@
 import { createHash } from "crypto"
+import { MedusaError } from "@medusajs/framework/utils"
 import { MatkahuoltoRequestError, matkahuoltoBaseUrl } from "../matkahuolto-api"
 import type { MatkahuoltoOptions } from "../options"
 
@@ -61,7 +62,7 @@ export class MatkahuoltoTrackingClient {
   /** The events of up to {@link TRACKING_BATCH_SIZE} shipment or parcel numbers. */
   async track(numbers: string[]): Promise<ParsedTrackingEvent[]> {
     if (numbers.length === 0 || numbers.length > TRACKING_BATCH_SIZE) {
-      throw new Error(`Tracking looks up 1 to ${TRACKING_BATCH_SIZE} numbers at a time, not ${numbers.length}`)
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, `Tracking looks up 1 to ${TRACKING_BATCH_SIZE} numbers at a time, not ${numbers.length}`)
     }
 
     const url = `${this.baseUrl}/tracking?${new URLSearchParams({ ids: numbers.join(",") })}`
