@@ -440,7 +440,7 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       const booked = { shipmentNumber: "MH9", parcelNumbers: ["MH9"], label: null }
       const book = () => jest.fn().mockResolvedValue(booked)
       const fail = async (promise: Promise<unknown>) => {
-        const error = await promise.catch((e: unknown) => e as MedusaError)
+        const error = (await promise.then(() => undefined, (e: unknown) => e)) as MedusaError
         expect(error).toBeInstanceOf(MedusaError)
         return error.message as string
       }
