@@ -11,6 +11,7 @@ export const DANGEROUS_GOODS_CHECK_VALID_MS = 15 * 60 * 1000
 export type SavedDangerousGoods = Record<string, DangerousGoods | "invalid">
 
 type OrderItem = {
+  product_id?: string | null
   variant?: { product?: { id?: string | null; metadata?: Record<string, unknown> | null } | null } | null
 } | null
 
@@ -69,7 +70,7 @@ export async function refreshOrderDangerousGoods(
 ): Promise<SavedDangerousGoods | null> {
   const { data: orders } = await deps.query.graph({
     entity: "order",
-    fields: ["id", "items.variant.product.id", "items.variant.product.metadata", "shipping_methods.id", "shipping_methods.shipping_option_id", "shipping_methods.data"],
+    fields: ["id", "items.product_id", "items.variant.product.id", "items.variant.product.metadata", "shipping_methods.id", "shipping_methods.shipping_option_id", "shipping_methods.data"],
     filters: { id: orderId },
   })
   const order = orders[0] as { items?: OrderItem[] | null; shipping_methods?: Parameters<typeof findMatkahuoltoMethods>[0] } | undefined
@@ -78,6 +79,14 @@ export async function refreshOrderDangerousGoods(
   if (methods.length === 0) return null
 
   const map = dangerousGoodsOfItems(order.items)
+  // A product deleted since the order can't be read any more: keep what was saved for it, so its
+  // line is still booked with its hazard details.
+  for (const item of order.items ?? []) {
+    const productId = item?.product_id
+    if (!productId || item?.variant?.product?.id || map[productId]) continue
+    const before = methods.map((method) => savedDangerousGoods(method.data)?.[productId]).find(Boolean)
+    if (before) map[productId] = before
+  }
   await deps.orders.updateOrderShippingMethods(
     methods.map((method) => ({
       id: method.id,

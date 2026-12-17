@@ -81,6 +81,16 @@ describe("refreshOrderDangerousGoods", () => {
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([{ id: "sm_1", data: { matkahuolto_dangerous_goods: {}, matkahuolto_dangerous_goods_checked_at: "2026-12-17T10:00:00.000Z" } }])
   })
 
+  it("keeps the saved details of a product that was deleted since the order", async () => {
+    const d = deps({
+      id: "order_1",
+      items: [{ product_id: "prod_1", variant: null }],
+      shipping_methods: [method("sm_1", { matkahuolto_dangerous_goods: { prod_1: LQ } })],
+    })
+
+    await expect(refreshOrderDangerousGoods("order_1", d)).resolves.toEqual({ prod_1: LQ })
+  })
+
   it("marks malformed details as invalid", async () => {
     const d = deps({
       id: "order_1",

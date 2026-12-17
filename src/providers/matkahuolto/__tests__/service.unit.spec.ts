@@ -536,6 +536,18 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
         expect(result.data).toMatchObject({ matkahuolto: { additional_services: ["EK", "LQ"], dangerous_goods: ["LQ"] } })
       })
 
+      it("books the hazard details of a product deleted since the order, by the line's product id", async () => {
+        const b = book()
+        const gone = { ...dgOrder, items: [{ id: "item_2", product_id: "prod_2", product_title: "Hajuvesi", variant: { weight: 200 } }] }
+        await withShipments({ book: b }).createFulfillment(
+          { ...data, matkahuolto_dangerous_goods: { prod_2: LQ } },
+          [{ line_item_id: "item_2", quantity: 1 }],
+          gone as any,
+          fulfillment as any
+        )
+        expect(b.mock.calls[0][0].shipments[0].parcels[0].hazardousMaterials).toHaveLength(1)
+      })
+
       it("books nothing dangerous when the fulfilled items aren't", async () => {
         const b = book()
         await withShipments({ book: b }).createFulfillment(

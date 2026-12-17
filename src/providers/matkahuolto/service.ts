@@ -402,6 +402,7 @@ function parcelsFromAdditionalData(additionalData: Record<string, unknown> | und
 
 type DangerousOrderItem = {
   id: string
+  product_id?: string | null
   title?: string | null
   product_title?: string | null
   variant?: { product?: { id?: string | null } | null } | null
@@ -434,7 +435,8 @@ function dangerousItemsOf(
   const dangerous: DangerousItem[] = []
   for (const [lineItemId, quantity] of quantities) {
     const orderItem = orderItems.get(lineItemId)
-    const productId = orderItem?.variant?.product?.id
+    // The line's own product id still names a product deleted since the order.
+    const productId = orderItem?.product_id || orderItem?.variant?.product?.id
     const goods = productId ? saved[productId] : undefined
     if (!goods || !productId || !lineItemId) continue
     const title = orderItem?.product_title || orderItem?.title || productId
