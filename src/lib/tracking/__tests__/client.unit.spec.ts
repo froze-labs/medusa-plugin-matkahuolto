@@ -62,6 +62,15 @@ describe("MatkahuoltoTrackingClient", () => {
     expect(html).toBeInstanceOf(MatkahuoltoRequestError)
   })
 
+  it("throws MatkahuoltoRequestError on a 200 reply without an events list", async () => {
+    for (const body of ["{}", "null", JSON.stringify({ errors: [{ errorText: "x" }] })]) {
+      const error = await client(fakeFetch(200, body)).track(["MH1"]).catch((e) => e)
+      expect(error).toBeInstanceOf(MatkahuoltoRequestError)
+      expect(error.message).toContain("no events list")
+    }
+    await expect(client(fakeFetch(200, JSON.stringify({ events: [] }))).track(["MH1"])).resolves.toEqual([])
+  })
+
   it("throws MatkahuoltoRequestError when the network fails", async () => {
     const fetch = jest.fn().mockRejectedValue(new Error("socket hang up"))
     await expect(client(fetch).track(["MH1"])).rejects.toBeInstanceOf(MatkahuoltoRequestError)
@@ -72,7 +81,7 @@ describe("parseTrackingEvents", () => {
   it("reads the documented fields and keeps an integer eventId as a string key", () => {
     const [parsed] = parseTrackingEvents({ events: [event] })
     expect(parsed).toEqual({
-      eventKey: "123",
+      eventKey: "MH90000000001-1|123",
       shipmentNumber: "MH90000000001",
       parcelNumber: "MH90000000001-1",
       code: "50",
@@ -85,7 +94,18 @@ describe("parseTrackingEvents", () => {
   })
 
   it("keeps a string eventId", () => {
-    expect(parseTrackingEvents({ events: [{ ...event, eventId: "abc-1" }] })[0].eventKey).toBe("abc-1")
+    expect(parseTrackingEvents({ events: [{ ...event, eventId: "abc-1" }] })[0].eventKey).toBe("MH90000000001-1|abc-1")
+  })
+
+  it("keys events by parcel and eventId, so parcels that reuse an eventId stay apart", () => {
+    const [a, b] = parseTrackingEvents({
+      events: [
+        { ...event, eventId: 1, parcelNumber: "P1" },
+        { ...event, eventId: 1, parcelNumber: "P2" },
+      ],
+    })
+    expect(a.eventKey).not.toBe(b.eventKey)
+    expect(parseTrackingEvents({ events: [{ ...event, eventId: 7, parcelNumber: undefined }] })[0].eventKey).toBe("|7")
   })
 
   it("derives a stable 16-character key when eventId is missing", () => {

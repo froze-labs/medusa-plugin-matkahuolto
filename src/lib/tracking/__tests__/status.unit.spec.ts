@@ -110,6 +110,18 @@ describe("shipmentStatus", () => {
     expect(shipmentStatus([ev(null, "45", 1), ev(null, "60", 2)], 1).status).toBe("delivered")
   })
 
+  it("a shipment-level event without a parcel number doesn't hold back parcels that have one", () => {
+    expect(shipmentStatus([ev(null, "02", 1), ev("P1", "45", 2), ev("P1", "60", 3)], 1).status).toBe("delivered")
+  })
+
+  it("an event without a parcel number doesn't stand in for a missing parcel", () => {
+    expect(shipmentStatus([ev(null, "60", 1), ev("P1", "60", 2)], 2).status).toBe("in_transit")
+  })
+
+  it("a cancellation without a parcel number still cancels a shipment whose parcels are named", () => {
+    expect(shipmentStatus([ev("P1", "45", 1), ev(null, "62", 2)], 1).status).toBe("cancelled")
+  })
+
   it("no mapped events → status null", () => {
     expect(shipmentStatus([ev("P1", "65", 1)], 1)).toEqual({ status: null, event: null, storedUntil: null })
     expect(shipmentStatus([], 1).status).toBeNull()

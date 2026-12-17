@@ -41,8 +41,28 @@ class MatkahuoltoTrackingModuleService extends MedusaService({ TrackingEvent, Tr
       seen.add(key)
       return true
     })
-    if (fresh.length > 0) await this.createTrackingEvents(fresh)
-    return fresh.length
+    if (fresh.length === 0) return 0
+    try {
+      await this.createTrackingEvents(fresh)
+      return fresh.length
+    } catch {
+      // Another run (the job, or "Check now") may have saved some of them meanwhile: save one at a
+      // time, and let an event fail only if it still isn't stored.
+      let added = 0
+      for (const row of fresh) {
+        try {
+          await this.createTrackingEvents(row)
+          added++
+        } catch (error) {
+          const [stored] = await this.listTrackingEvents(
+            { shipment_number: row.shipment_number, event_key: row.event_key },
+            { select: ["id"] }
+          )
+          if (!stored) throw error
+        }
+      }
+      return added
+    }
   }
 }
 

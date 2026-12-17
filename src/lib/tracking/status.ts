@@ -65,6 +65,11 @@ export function isFinalStatus(status: TrackingStatus): boolean {
   return status === "delivered" || status === "returned" || status === "cancelled"
 }
 
+/** Returned or cancelled: decides the whole shipment, whichever parcel it's about. */
+function isOutcome(status: TrackingStatus | null): boolean {
+  return status === "returned" || status === "cancelled"
+}
+
 export type StatusEvent = {
   parcel_number: string | null
   status: TrackingStatus | null
@@ -79,13 +84,17 @@ export type ShipmentStatus = { status: TrackingStatus | null; event: StatusEvent
 /**
  * A shipment's status from its events: each parcel takes its latest mapped event, and the shipment
  * is as far along as its slowest parcel. It can't be ready or delivered until events have been seen
- * for all `parcelCount` parcels. A returned or cancelled parcel decides the whole shipment.
+ * for all `parcelCount` parcels. A returned or cancelled parcel decides the whole shipment. Events
+ * without a parcel number count as one parcel only when no event names a parcel.
  */
 export function shipmentStatus(events: StatusEvent[], parcelCount: number): ShipmentStatus {
   const latest = new Map<string, StatusEvent>()
+  // An event without a parcel number is about the shipment as a whole. Once events name parcels,
+  // it says nothing about any one of them, so it neither holds a parcel back nor stands in for one.
+  const named = events.some((e) => e.status !== null && e.parcel_number)
   const ordered = events
     .map((event, index) => ({ event, index }))
-    .filter(({ event }) => event.status !== null)
+    .filter(({ event }) => event.status !== null && (!named || event.parcel_number || isOutcome(event.status)))
     .sort((a, b) => a.event.occurred_at.getTime() - b.event.occurred_at.getTime() || a.index - b.index)
   for (const { event } of ordered) latest.set(event.parcel_number ?? "", event)
 
@@ -95,7 +104,7 @@ export function shipmentStatus(events: StatusEvent[], parcelCount: number): Ship
   const newest = (list: StatusEvent[]) =>
     list.reduce((a, b) => (b.occurred_at.getTime() >= a.occurred_at.getTime() ? b : a))
 
-  const outcomes = parcels.filter((e) => e.status === "returned" || e.status === "cancelled")
+  const outcomes = parcels.filter((e) => isOutcome(e.status))
   if (outcomes.length > 0) {
     const event = newest(outcomes)
     return { status: event.status, event, storedUntil: null }

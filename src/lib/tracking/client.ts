@@ -19,7 +19,10 @@ export class TrackingAuthError extends MatkahuoltoRequestError {
 
 /** A tracking event as the plugin keeps it. */
 export type ParsedTrackingEvent = {
-  /** Matkahuolto's event ID, or a hash of the event when it has none. */
+  /**
+   * The parcel number and Matkahuolto's event ID (`<parcel>|<id>`), as the ID's uniqueness across
+   * parcels isn't documented; or a hash of the event when it has no ID.
+   */
   eventKey: string
   shipmentNumber: string | null
   parcelNumber: string | null
@@ -91,6 +94,11 @@ export class MatkahuoltoTrackingClient {
     } catch {
       throw new MatkahuoltoRequestError("Matkahuolto tracking reply was not JSON")
     }
+    // Only an events list, even an empty one, means "these are the events": anything else is a
+    // reply we don't understand, not "no events yet".
+    if (!Array.isArray((reply as { events?: unknown } | null)?.events)) {
+      throw new MatkahuoltoRequestError("Matkahuolto tracking reply had no events list")
+    }
     return parseTrackingEvents(reply, this.logger)
   }
 }
@@ -123,7 +131,7 @@ export function parseTrackingEvents(body: unknown, logger?: Logger): ParsedTrack
     const id = typeof raw.eventId === "number" ? String(raw.eventId) : text(raw.eventId)
     parsed.push({
       eventKey:
-        id ??
+        (id !== null ? `${parcelNumber ?? ""}|${id}` : null) ??
         createHash("sha256")
           .update([shipmentNumber, parcelNumber, code, occurredAt.toISOString()].join("|"))
           .digest("hex")

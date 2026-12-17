@@ -318,6 +318,32 @@ describe("syncShipments", () => {
     expect(d.logger.error.mock.calls[0][0]).toContain("MH0")
   })
 
+  it("logs a failure on one shipment and carries on with the others", async () => {
+    const list = [open(1), open(2)]
+    const d = deps((numbers) => numbers.map((n) => parsed(n, "P1", "50", 1)))
+    d.tracking.saveNewEvents.mockRejectedValueOnce(new Error("duplicate key value violates unique constraint"))
+
+    const result = await syncShipments(list, d)
+
+    expect(result).toMatchObject({ failed_shipments: 1, new_events: 1, announced: 1 })
+    expect(d.logger.error).toHaveBeenCalledWith(expect.stringContaining(open(1).shipment_number))
+    expect(d.events.emit.mock.calls.map(([m]: any) => m.data.fulfillment_id)).toEqual(["ful_2"])
+  })
+
+  it("updates the shipment row another run created meanwhile instead of failing", async () => {
+    const s = open(1)
+    const d = deps(() => [parsed(s.shipment_number, "P1", "50", 1)])
+    d.tracking.createTrackingShipments.mockImplementationOnce(async () => {
+      d.tracking.shipments.push({ id: "sh_other", fulfillment_id: "ful_1", shipment_number: s.shipment_number, announced_status: "ready_for_pickup", stopped_reason: null })
+      throw new Error("duplicate key value violates unique constraint")
+    })
+
+    const result = await syncShipments([s], d)
+
+    expect(result.failed_shipments).toBe(0)
+    expect(d.tracking.updateTrackingShipments).toHaveBeenCalledWith({ id: "sh_other", announced_status: "ready_for_pickup" })
+  })
+
   it("ignores events for numbers not asked for or without a shipment number", async () => {
     const s = open(1)
     const d = deps(() => [

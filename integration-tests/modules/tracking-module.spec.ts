@@ -55,6 +55,16 @@ moduleIntegrationTestRunner<any>({
         })
       })
 
+      it("saveNewEvents tolerates another run saving the same events at the same time", async () => {
+        const list = [event("c1"), event("c2")].map((e) => ({ ...e, shipmentNumber: "MH90000000009" }))
+        const counts = await Promise.all([
+          service.saveNewEvents("ful_9", list, statusOf),
+          service.saveNewEvents("ful_9", list, statusOf),
+        ])
+        expect(counts[0] + counts[1]).toBe(2)
+        expect(await service.listTrackingEvents({ fulfillment_id: "ful_9" })).toHaveLength(2)
+      })
+
       it("the unique key rejects a duplicate shipment_number + event_key", async () => {
         const row = {
           fulfillment_id: "ful_2",

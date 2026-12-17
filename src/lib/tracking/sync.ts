@@ -62,6 +62,8 @@ export type SyncResult = {
   delivered: number
   announced: number
   failed_batches: number
+  /** Shipments whose events couldn't be saved or acted on; the rest of the run went on. */
+  failed_shipments: number
   auth_failed: boolean
 }
 
@@ -126,7 +128,7 @@ type ShipmentRow = { id: string; fulfillment_id: string; announced_status?: stri
  * delivered and announces each shipment's status when it rises above what was announced before.
  */
 export async function syncShipments(shipments: OpenShipment[], deps: TrackingSyncDeps): Promise<SyncResult> {
-  const result: SyncResult = { looked_up: 0, new_events: 0, delivered: 0, announced: 0, failed_batches: 0, auth_failed: false }
+  const result: SyncResult = { looked_up: 0, new_events: 0, delivered: 0, announced: 0, failed_batches: 0, failed_shipments: 0, auth_failed: false }
   if (shipments.length === 0) return result
 
   const rows = new Map<string, ShipmentRow>()
@@ -177,11 +179,20 @@ export async function syncShipments(shipments: OpenShipment[], deps: TrackingSyn
     }
 
     for (const shipment of batch) {
-      const events = byNumber.get(shipment.shipment_number) ?? []
-      if (events.length > 0) {
-        result.new_events += await deps.tracking.saveNewEvents(shipment.fulfillment_id, events, statusForCode)
+      try {
+        const events = byNumber.get(shipment.shipment_number) ?? []
+        if (events.length > 0) {
+          result.new_events += await deps.tracking.saveNewEvents(shipment.fulfillment_id, events, statusForCode)
+        }
+        await settle(shipment, rows, deps, result)
+      } catch (error) {
+        deps.logger.error(
+          `Matkahuolto: tracking update failed for shipment ${shipment.shipment_number}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+        result.failed_shipments++
       }
-      await settle(shipment, rows, deps, result)
     }
   }
   return result
@@ -202,14 +213,26 @@ async function settle(
   if (!status || !event) return
 
   const save = async (data: { announced_status?: string; stopped_reason?: string }) => {
-    const row = rows.get(shipment.fulfillment_id)
-    const saved = (row
-      ? await deps.tracking.updateTrackingShipments({ id: row.id, ...data })
-      : await deps.tracking.createTrackingShipments({
+    let row = rows.get(shipment.fulfillment_id)
+    if (!row) {
+      try {
+        const created = (await deps.tracking.createTrackingShipments({
           fulfillment_id: shipment.fulfillment_id,
           shipment_number: shipment.shipment_number,
           ...data,
         })) as unknown as ShipmentRow
+        rows.set(shipment.fulfillment_id, created)
+        return
+      } catch (error) {
+        // Another run may have created the row meanwhile: update that one.
+        const [existing] = (await deps.tracking.listTrackingShipments({
+          fulfillment_id: shipment.fulfillment_id,
+        })) as ShipmentRow[]
+        if (!existing) throw error
+        row = existing
+      }
+    }
+    const saved = (await deps.tracking.updateTrackingShipments({ id: row.id, ...data })) as unknown as ShipmentRow
     rows.set(shipment.fulfillment_id, { ...row, ...saved })
   }
 
