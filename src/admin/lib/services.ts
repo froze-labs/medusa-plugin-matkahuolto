@@ -5,6 +5,7 @@ import {
   savedServices,
   SERVICES_KEY,
 } from "../../lib/additional-services"
+import { isOutgoingProduct, methodProduct, servicesForProduct } from "../../lib/shipments/products"
 
 type Data = Record<string, unknown>
 
@@ -51,8 +52,17 @@ export function matkahuoltoOptionsOfLocation(location: LocationLike): LocationOp
  * hasn't been worked out, as that one's parcel can't be booked yet.
  */
 export function orderServices(order: { shipping_methods?: { data?: Data | null }[] | null }): AdditionalServiceCode[] | null {
-  const methods = (order.shipping_methods ?? []).filter((m) => typeof m.data?.pickup_point_id === "string")
+  const methods = (order.shipping_methods ?? []).filter((m) => methodProduct(m.data) !== null)
   if (methods.length === 0) return null
   const saved = methods.map((m) => savedServices(m.data))
   return saved.every((list) => list !== null) ? combineServices(...(saved as AdditionalServiceCode[][])) : null
+}
+
+/**
+ * The services that can be set on a shipping option: all of them for a pickup-point parcel,
+ * without extended storage for home delivery and business parcels.
+ */
+export function servicesForOption(data: Data | null | undefined): AdditionalServiceCode[] {
+  const codes = ADDITIONAL_SERVICES.map((service) => service.code)
+  return isOutgoingProduct(data?.id) ? servicesForProduct(data.id, codes) : codes
 }

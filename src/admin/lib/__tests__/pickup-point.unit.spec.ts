@@ -1,4 +1,4 @@
-import { pickupPointsFromOrder, shipmentsFromOrder } from "../pickup-point"
+import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder } from "../pickup-point"
 
 describe("pickupPointsFromOrder", () => {
   it("reads the pickup point stored on shipping methods", () => {
@@ -92,5 +92,20 @@ describe("shipmentsFromOrder", () => {
   it("handles orders without fulfillments", () => {
     expect(shipmentsFromOrder({})).toEqual([])
     expect(shipmentsFromOrder({ fulfillments: null })).toEqual([])
+  })
+})
+
+describe("addressDeliveriesFromOrder", () => {
+  it("lists the order's home deliveries and business parcels", () => {
+    expect(
+      addressDeliveriesFromOrder({
+        shipping_methods: [{ data: { matkahuolto_product: "home_parcel" } }, { data: { matkahuolto_product: "business_parcel" } }],
+      })
+    ).toEqual(["home_parcel", "business_parcel"])
+  })
+
+  it("is empty for a pickup-point order and for other shipping methods", () => {
+    expect(addressDeliveriesFromOrder({ shipping_methods: [{ data: { pickup_point_id: "8149" } }, { data: {} }] })).toEqual([])
+    expect(addressDeliveriesFromOrder({})).toEqual([])
   })
 })

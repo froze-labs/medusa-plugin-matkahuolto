@@ -5,7 +5,7 @@ import { Container, Heading, Text } from "@medusajs/ui"
 import { selectedServices, SERVICES_KEY } from "../../lib/additional-services"
 import { ServiceCheckboxes } from "../components/service-checkboxes"
 import { adminFetch } from "../lib/api"
-import { type LocationOption, matkahuoltoOptionsOfLocation, withServices } from "../lib/services"
+import { type LocationOption, matkahuoltoOptionsOfLocation, servicesForOption, withServices } from "../lib/services"
 
 const FIELDS = [
   "fulfillment_sets.service_zones.shipping_options.id",
@@ -52,6 +52,7 @@ const LocationServicesWidget = ({ data: location }: DetailWidgetProps<AdminStock
               key={initial.join()}
               id={`option-${option.id}`}
               initial={initial}
+              codes={servicesForOption(option.data)}
               onSave={(codes) => save(option, codes)}
             />
           </div>
