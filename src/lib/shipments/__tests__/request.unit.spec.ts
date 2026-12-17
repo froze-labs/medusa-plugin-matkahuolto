@@ -309,3 +309,45 @@ describe("shipmentWeightKg", () => {
     )
   })
 })
+
+describe("buildShipmentRequest with several parcels and dangerous goods", () => {
+  const receiver = {
+    name: "Teppo Testaaja",
+    address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "FI" },
+  }
+  const base = { booking, product: "home_parcel" as const, receiver, reference: "1001", weightKg: 9, services: [] }
+  const box = { weight_kg: 1.2, length_cm: 30, width_cm: 20, height_cm: 15 }
+  const LQ_ENTRY = {
+    unCode: "1266",
+    adrClass: "3",
+    adrDescription: "PERFUMERY PRODUCTS",
+    adrWeight: 0.5,
+    adrType: "LQ" as const,
+  }
+
+  it("books each parcel with its weight and the boxes' volume", () => {
+    const [shipment] = buildShipmentRequest({ ...base, parcels: [box, box] }).shipments
+    expect(shipment).toMatchObject({
+      parcelCount: 2,
+      shipmentWeight: 2.4,
+      shipmentVolume: 0.018,
+      parcels: [{ weight: 1.2 }, { weight: 1.2 }],
+    })
+  })
+
+  it("sends no volume for one parcel", () => {
+    const [shipment] = buildShipmentRequest(base).shipments
+    expect(shipment).not.toHaveProperty("shipmentVolume")
+    expect(shipment.parcels).toEqual([{ weight: 9 }])
+  })
+
+  it("puts the hazardous materials on the parcel and sends LQ with the other services", () => {
+    const [shipment] = buildShipmentRequest({ ...base, services: ["EK", "LQ"], hazardousMaterials: [LQ_ENTRY] }).shipments
+    expect(shipment.parcels).toEqual([{ weight: 9, hazardousMaterials: [LQ_ENTRY] }])
+    expect(shipment.additionalServices).toEqual([{ additionalServiceCode: "EK" }, { additionalServiceCode: "LQ" }])
+  })
+
+  it("refuses hazardous materials on several parcels", () => {
+    expect(() => buildShipmentRequest({ ...base, parcels: [box, box], hazardousMaterials: [LQ_ENTRY] })).toThrow(MedusaError)
+  })
+})

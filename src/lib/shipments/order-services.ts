@@ -1,3 +1,6 @@
+import { DANGEROUS_GOODS_KEY } from "./dangerous-goods"
+import { findMatkahuoltoMethods, type GraphQuery, type OrderShippingMethods, type ShippingMethod } from "./matkahuolto-methods"
+import { dangerousGoodsOfItems } from "./order-dangerous-goods"
 import { isOutgoingProduct, methodProduct, PRODUCT_KEY, servicesForProduct } from "./products"
 import {
   type AdditionalServiceCode,
@@ -7,27 +10,10 @@ import {
   SERVICES_KEY,
 } from "../additional-services"
 
-type GraphQuery = {
-  graph(input: {
-    entity: string
-    fields: string[]
-    filters: Record<string, unknown>
-  }): Promise<{ data: unknown[] }>
-}
-
-type OrderShippingMethods = {
-  updateOrderShippingMethods(data: { id: string; data: Record<string, unknown> }[]): Promise<unknown>
-}
-
 type Order = {
-  items?: ({ variant?: { product?: { metadata?: Record<string, unknown> | null } | null } | null } | null)[] | null
-  shipping_methods?: { id: string; shipping_option_id?: string | null; data?: Record<string, unknown> | null }[] | null
+  items?: ({ variant?: { product?: { id?: string | null; metadata?: Record<string, unknown> | null } | null } | null } | null)[] | null
+  shipping_methods?: ShippingMethod[] | null
 }
-
-type ShippingOption = { id: string; provider_id?: string | null; data?: Record<string, unknown> | null }
-
-/** Fulfillment providers registered from this plugin get ids like `matkahuolto_<id>`. */
-const isMatkahuolto = (option: ShippingOption) => (option.provider_id ?? "").startsWith("matkahuolto_")
 
 /**
  * Works out the order's Matkahuolto additional services and saves them on each Matkahuolto
@@ -47,6 +33,7 @@ export async function saveOrderServices(
     entity: "order",
     fields: [
       "id",
+      "items.variant.product.id",
       "items.variant.product.metadata",
       "shipping_methods.id",
       "shipping_methods.shipping_option_id",
@@ -55,24 +42,19 @@ export async function saveOrderServices(
     filters: { id: orderId },
   })
   const order = orders[0] as Order | undefined
-  const methods = (order?.shipping_methods ?? []).filter((method) => method.shipping_option_id)
-  if (!order || methods.length === 0) return null
-
-  const { data: options } = await deps.query.graph({
-    entity: "shipping_option",
-    fields: ["id", "provider_id", "data"],
-    filters: { id: methods.map((method) => method.shipping_option_id) },
-  })
-  const matkahuoltoOptions = new Map(
-    (options as ShippingOption[]).filter(isMatkahuolto).map((option) => [option.id, option])
+  if (!order) return null
+  const { methods: matkahuoltoMethods, options: matkahuoltoOptions } = await findMatkahuoltoMethods(
+    order.shipping_methods,
+    deps.query
   )
-  const matkahuoltoMethods = methods.filter((m) => matkahuoltoOptions.has(m.shipping_option_id!))
   if (matkahuoltoMethods.length === 0) return null
 
   const productServices = combineServices(
     ...(order.items ?? []).map((item) => selectedServices(item?.variant?.product?.metadata?.[SERVICES_KEY]))
   )
 
+  // Dangerous goods are saved too, from the products' current details, so the order card shows them.
+  const dangerousGoods = dangerousGoodsOfItems(order.items)
   const updates: { id: string; data: Record<string, unknown> }[] = []
   const all: AdditionalServiceCode[][] = []
   for (const method of matkahuoltoMethods) {
@@ -93,10 +75,16 @@ export async function saveOrderServices(
     // Given back as booked: a home delivery or business parcel drops extended storage.
     const booked = methodProduct({ ...(method.data ?? {}), ...(product ? { [PRODUCT_KEY]: product } : {}) })
     all.push(booked ? servicesForProduct(booked, services) : services)
-    if (!saved || services.join() !== saved.join() || product) {
+    const goodsChanged = JSON.stringify(method.data?.[DANGEROUS_GOODS_KEY]) !== JSON.stringify(dangerousGoods)
+    if (!saved || services.join() !== saved.join() || product || goodsChanged) {
       updates.push({
         id: method.id,
-        data: { ...(method.data ?? {}), [SERVICES_KEY]: services, ...(product ? { [PRODUCT_KEY]: product } : {}) },
+        data: {
+          ...(method.data ?? {}),
+          [SERVICES_KEY]: services,
+          ...(product ? { [PRODUCT_KEY]: product } : {}),
+          [DANGEROUS_GOODS_KEY]: dangerousGoods,
+        },
       })
     }
   }

@@ -2,6 +2,9 @@ import { MedusaError } from "@medusajs/framework/utils"
 import type { AdditionalServiceCode } from "../additional-services"
 import type { BookingOptions } from "../options"
 import { OUTGOING_PRODUCTS, type OutgoingProduct } from "./products"
+import type { DangerousGoodsType } from "./dangerous-goods"
+import type { HazardousMaterial } from "./hazardous-materials"
+import { parcelVolumeM3, type ParcelInput } from "./parcels"
 
 /** Matkahuolto's product code for a pickup-point parcel (Lähellä-paketti). */
 export const PICKUP_POINT_PARCEL_PRODUCT = OUTGOING_PRODUCTS.pickup_point_parcel.code
@@ -32,8 +35,10 @@ export type ShipmentRequest = {
     labelSize: BookingOptions["labelSize"]
     parcelCount: number
     shipmentWeight: number
-    parcels: { weight: number }[]
-    additionalServices?: { additionalServiceCode: AdditionalServiceCode }[]
+    /** Sent with several parcels, which Matkahuolto requires it for; inferred to be cubic metres. */
+    shipmentVolume?: number
+    parcels: { weight: number; hazardousMaterials?: HazardousMaterial[] }[]
+    additionalServices?: { additionalServiceCode: AdditionalServiceCode | DangerousGoodsType }[]
     parties: {
       sender: Party
       receiver: Party
@@ -50,7 +55,11 @@ export type Receiver = {
 }
 
 /**
- * A booking of one outgoing parcel. Matkahuolto bills the sender, whose customer number goes on
+ * A booking of an outgoing shipment: one parcel weighing `weightKg`, or the packer's `parcels`
+ * with their volume. Hazardous materials go on the single parcel: Matkahuolto wants them on every
+ * parcel of a shipment, so dangerous goods are sent one parcel per shipment.
+ *
+ * Matkahuolto bills the sender, whose customer number goes on
  * the sender: with payer code SENDER that is what Matkahuolto accepts. Pickup-point products go to
  * the pickup point (the id from Matkahuolto's pickup-point search); the others go to the
  * receiver's address. Business parcels are addressed to the receiver's company when there is one.
@@ -62,9 +71,22 @@ export function buildShipmentRequest(input: {
   receiver: Receiver & { company?: string }
   reference: string
   weightKg: number
-  services: AdditionalServiceCode[]
+  services: (AdditionalServiceCode | DangerousGoodsType)[]
+  parcels?: ParcelInput[]
+  hazardousMaterials?: HazardousMaterial[]
 }): ShipmentRequest {
   const { booking, receiver, product } = input
+  const several = (input.parcels?.length ?? 0) > 0
+  const hazardous = input.hazardousMaterials ?? []
+  if (several && hazardous.length > 0) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "Dangerous goods can only be sent in a one-parcel shipment")
+  }
+  const parcels = several
+    ? input.parcels!.map((parcel) => ({ weight: parcel.weight_kg }))
+    : [{ weight: input.weightKg, ...(hazardous.length > 0 ? { hazardousMaterials: hazardous } : {}) }]
+  const shipmentWeight = several
+    ? Math.round(parcels.reduce((sum, parcel) => sum + parcel.weight, 0) * 1000) / 1000
+    : input.weightKg
   const sender = booking.sender
   const pickupPointId = input.pickupPointId?.trim() ?? ""
   const info = OUTGOING_PRODUCTS[product]
@@ -80,9 +102,10 @@ export function buildShipmentRequest(input: {
         productCode: info.code,
         payerCode: "SENDER",
         labelSize: booking.labelSize,
-        parcelCount: 1,
-        shipmentWeight: input.weightKg,
-        parcels: [{ weight: input.weightKg }],
+        parcelCount: parcels.length,
+        shipmentWeight,
+        ...(several ? { shipmentVolume: parcelVolumeM3(input.parcels!) } : {}),
+        parcels,
         ...(input.services.length > 0
           ? { additionalServices: input.services.map((code) => ({ additionalServiceCode: code })) }
           : {}),
@@ -199,18 +222,15 @@ type OrderItem = {
 }
 
 /**
- * The parcel's weight in kilograms: each fulfilled line item's variant weight times the quantity
- * fulfilled. Refuses, naming the products, when a product has no weight, so a label never shows a
- * wrong weight.
+ * How many of each line item a fulfillment holds, by line item id. Medusa splits an inventory kit
+ * into one fulfillment item per inventory item, with the quantity multiplied by that item's
+ * required quantity: each line item is counted once.
  */
-export function shipmentWeightKg(
+export function fulfilledLineQuantities(
   items: FulfillmentItem[],
-  order: { items?: OrderItem[] | null } | undefined,
-  weightUnit: BookingOptions["weightUnit"]
-): number {
+  order: { items?: OrderItem[] | null } | undefined
+): Map<string, number> {
   const orderItems = new Map((order?.items ?? []).map((item) => [item.id, item]))
-  // Medusa splits an inventory kit into one fulfillment item per inventory item, with the
-  // quantity multiplied by that item's required quantity: count each line item once.
   const quantities = new Map<string, number>()
   for (const item of items) {
     const lineItemId = item.line_item_id ?? ""
@@ -221,6 +241,21 @@ export function shipmentWeightKg(
     const perUnit = item.inventory_item_id && kitPart ? toNumber(kitPart.required_quantity) || 1 : 1
     quantities.set(lineItemId, toNumber(item.quantity) / perUnit)
   }
+  return quantities
+}
+
+/**
+ * The parcel's weight in kilograms: each fulfilled line item's variant weight times the quantity
+ * fulfilled. Refuses, naming the products, when a product has no weight, so a label never shows a
+ * wrong weight.
+ */
+export function shipmentWeightKg(
+  items: FulfillmentItem[],
+  order: { items?: OrderItem[] | null } | undefined,
+  weightUnit: BookingOptions["weightUnit"]
+): number {
+  const orderItems = new Map((order?.items ?? []).map((item) => [item.id, item]))
+  const quantities = fulfilledLineQuantities(items, order)
 
   let total = 0
   const missing: string[] = []
@@ -246,7 +281,7 @@ export function shipmentWeightKg(
 }
 
 /** Medusa gives quantities as numbers, strings or BigNumber objects. */
-function toNumber(value: unknown): number {
+export function toNumber(value: unknown): number {
   if (typeof value === "number") return value
   if (typeof value === "string") return Number(value)
   if (value && typeof value === "object" && "numeric" in value) {

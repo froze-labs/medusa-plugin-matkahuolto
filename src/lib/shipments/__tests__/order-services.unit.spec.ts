@@ -38,7 +38,7 @@ describe("saveOrderServices", () => {
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
       {
         id: "sm_1",
-        data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel" },
+        data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} },
       },
     ])
   })
@@ -50,7 +50,7 @@ describe("saveOrderServices", () => {
     await saveOrderServices("order_1", d)
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_3", data: { matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "home_parcel" } },
+      { id: "sm_3", data: { matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "home_parcel", matkahuolto_dangerous_goods: {} } },
     ])
   })
 
@@ -65,7 +65,7 @@ describe("saveOrderServices", () => {
     const d = deps({
       ...order,
       shipping_methods: [
-        { id: "sm_1", shipping_option_id: "so_1", data: { matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel" } },
+        { id: "sm_1", shipping_option_id: "so_1", data: { matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } },
       ],
     })
 
@@ -77,13 +77,13 @@ describe("saveOrderServices", () => {
   it("adds the parcel to a method that has its services but not the parcel", async () => {
     const d = deps({
       ...order,
-      shipping_methods: [{ id: "sm_1", shipping_option_id: "so_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"] } }],
+      shipping_methods: [{ id: "sm_1", shipping_option_id: "so_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"], matkahuolto_dangerous_goods: {} } }],
     })
 
     await saveOrderServices("order_1", d)
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel" } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } },
     ])
   })
 
@@ -138,8 +138,8 @@ describe("saveOrderServices", () => {
     await expect(saveOrderServices("order_1", d)).resolves.toEqual(["EK", "SP1", "IR18"])
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
-      { id: "sm_3", data: { pickup_point_id: "4001", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } },
+      { id: "sm_3", data: { pickup_point_id: "4001", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } },
     ])
   })
 
@@ -147,13 +147,13 @@ describe("saveOrderServices", () => {
     const d = deps({
       ...order,
       items: [product({ IR18: true })],
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel" } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } }],
     })
 
     await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["SP1", "IR18"])
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } },
     ])
   })
 
@@ -161,7 +161,7 @@ describe("saveOrderServices", () => {
     const d = deps({
       ...order,
       items: [product({ IR18: true })],
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["IR18"], matkahuolto_product: "pickup_point_parcel" } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["IR18"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } }],
     })
 
     await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["IR18"])
@@ -171,7 +171,7 @@ describe("saveOrderServices", () => {
   it("keeps services already saved", async () => {
     const d = deps({
       ...order,
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel" } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel", matkahuolto_dangerous_goods: {} } }],
     })
 
     await expect(saveOrderServices("order_1", d)).resolves.toEqual(["SP1"])

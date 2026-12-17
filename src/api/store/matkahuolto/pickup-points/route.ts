@@ -22,6 +22,8 @@ const querySchema = z
     cart_id: z.string().trim().min(1).optional(),
     type: z.enum(["all", "lockers", "no_lockers", "no_outdoor_lockers"]).default("all"),
     limit: z.coerce.number().int().min(1).max(20).default(5),
+    dangerous_goods: z.enum(["true", "false"]).optional(),
+    limited_quantity: z.enum(["true", "false"]).optional(),
   })
   .refine((query) => query.postal_code || query.city || query.cart_id, {
     message: "give postal_code, city or cart_id",
@@ -91,6 +93,8 @@ export function createGetPickupPointsHandler(getClient: (req: MedusaRequest) => 
         city: address.city ?? undefined,
         countryCode: query.country_code ?? address.country_code?.toUpperCase() ?? "FI",
         filter: query.type,
+        ...(query.dangerous_goods === "true" ? { dangerousGoods: true } : {}),
+        ...(query.limited_quantity === "true" ? { limitedQuantity: true } : {}),
         limit: query.limit,
       })
       res.json({ pickup_points: points })

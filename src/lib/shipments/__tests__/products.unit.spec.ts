@@ -62,3 +62,11 @@ describe("XXS and international products", () => {
     expect(methodProduct({ matkahuolto_product: "xxs_parcel", pickup_point_id: "7" })).toBe("xxs_parcel")
   })
 })
+
+describe("single-parcel products", () => {
+  it("marks XXS and letterbox parcels as one parcel only", () => {
+    expect(OUTGOING_PRODUCTS.xxs_parcel.singleParcel).toBe(true)
+    expect(OUTGOING_PRODUCTS.xxs_letterbox.singleParcel).toBe(true)
+    expect(OUTGOING_PRODUCTS.pickup_point_parcel.singleParcel).toBeUndefined()
+  })
+})

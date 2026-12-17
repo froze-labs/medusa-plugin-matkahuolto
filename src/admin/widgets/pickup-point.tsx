@@ -1,9 +1,12 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { AdminOrder, DetailWidgetProps } from "@medusajs/framework/types"
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
+import type { MultiParcelPreparation } from "../../lib/shipments/multi-parcel"
+import { MultiParcelDrawer } from "../components/multi-parcel-drawer"
 import { adminFetch } from "../lib/api"
+import { orderDangerousGoodsLines } from "../lib/dangerous-goods"
 import { openLabel } from "../lib/open-label"
 import {
   addressDeliveriesFromOrder,
@@ -59,6 +62,26 @@ const OrderServices = ({ orderId, saved }: { orderId: string; saved: AdditionalS
   )
 }
 
+/** "Ship in several parcels", when the order's Matkahuolto shipment can go in several. */
+const MultiParcel = ({ orderId }: { orderId: string }) => {
+  const [preparation, setPreparation] = useState<MultiParcelPreparation | null>(null)
+  useEffect(() => {
+    adminFetch<MultiParcelPreparation>(`/admin/matkahuolto/orders/${orderId}/fulfillments`)
+      .then(setPreparation)
+      // Without booking set up, or without a Matkahuolto method, there is simply no button.
+      .catch(() => setPreparation(null))
+  }, [orderId])
+  if (!preparation?.multi_parcel.available) return null
+  return (
+    <div className="flex items-center justify-between gap-x-2 px-6 py-4">
+      <Text size="small" leading="compact" className="text-ui-fg-subtle">
+        Packed in more than one box?
+      </Text>
+      <MultiParcelDrawer orderId={orderId} preparation={preparation} />
+    </div>
+  )
+}
+
 const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
   const points = pickupPointsFromOrder(order)
   const deliveries = addressDeliveriesFromOrder(order)
@@ -67,6 +90,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
 
   const heading = orderCardHeading(order)
   const blocking = servicesBlockingBooking(order)
+  const dangerousGoods = orderDangerousGoodsLines(order as Parameters<typeof orderDangerousGoodsLines>[0])
 
   return (
     <Container className="divide-y p-0">
@@ -115,6 +139,18 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
         </div>
       ))}
       {showsOrderServices(order) && <OrderServices orderId={order.id} saved={orderServices(order)} />}
+      {dangerousGoods.length > 0 && (
+        <div className="px-6 py-4">
+          <Text size="small" weight="plus" leading="compact">
+            Dangerous goods
+          </Text>
+          {dangerousGoods.map((line) => (
+            <Text key={line} size="small" leading="compact" className="text-ui-fg-subtle">
+              {line}
+            </Text>
+          ))}
+        </div>
+      )}
       {blocking.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" leading="compact" className="text-ui-fg-error">
@@ -123,6 +159,7 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
           </Text>
         </div>
       )}
+      {(points.length > 0 || deliveries.length > 0) && <MultiParcel orderId={order.id} />}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">

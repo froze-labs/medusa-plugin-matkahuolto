@@ -94,6 +94,21 @@ describe("PickupPointClient.search", () => {
     expect(get.mock.calls[0][1]).toMatchObject({ officeType, additionalFeatures })
   })
 
+  it("asks for points that take dangerous goods and limited quantities, with the type filter", async () => {
+    const { get, client: c } = client([json([])])
+    await c.search({ postalCode: "00990", filter: "no_outdoor_lockers", dangerousGoods: true, limitedQuantity: true })
+    expect(get.mock.calls[0][1]).toMatchObject({
+      additionalFeatures: ["outdoors-excluded", "dangerous-goods", "limited-quantity"],
+    })
+  })
+
+  it("doesn't share cached results between searches with and without the dangerous-goods filter", async () => {
+    const { get, client: c } = client([json([]), json([])])
+    await c.search({ postalCode: "00990" })
+    await c.search({ postalCode: "00990", dangerousGoods: true })
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
   it.each(["Tuntematon postinumero.", "Osoitetta ei löytynyt"])(
     "returns an empty list when Matkahuolto does not know the address (%s)",
     async (text) => {

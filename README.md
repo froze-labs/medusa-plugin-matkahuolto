@@ -41,10 +41,10 @@ The plugin books every parcel below with Matkahuolto when a fulfillment is creat
 | Shipment booking from the Medusa admin | ✅ |
 | Labels as PDF (A5 or 100 × 150 mm) | ✅ |
 | Labels for many orders at once | ✅ |
-| Multi-parcel shipments | ⏳ |
+| Multi-parcel shipments | ✅ |
 | Return shipments with a label or an activation code | ✅ |
 | Additional services: handle with care, extended storage, age verification | ✅ |
-| Dangerous goods and limited quantity (LQ) | ⏳ |
+| Dangerous goods and limited quantity (LQ) | ✅ |
 | Pickup-point opening hours | ✅ |
 | Cancelling a booked shipment | ✅ |
 | Shipping prices calculated by Matkahuolto | ❓ |
@@ -218,6 +218,8 @@ x-publishable-api-key: <your publishable key>
 | `cart_id` | Search near the cart's shipping address. Ignored if an address is given in `postal_code`, `street_address` or `city`. |
 | `type` | `all` (default), `lockers` (parcel lockers only), `no_lockers` or `no_outdoor_lockers`. |
 | `limit` | How many pickup points to return, 1–20. Defaults to 5. |
+| `dangerous_goods` | `true` to return only pickup points that accept dangerous goods (VA). |
+| `limited_quantity` | `true` to return only pickup points that accept limited quantities (LQ). |
 
 The response lists the nearest pickup points first:
 
@@ -244,6 +246,10 @@ The response lists the nearest pickup points first:
 point is open, with local times; days not listed are closed. It is `null` when Matkahuolto gives no
 opening hours. An address Matkahuolto can't find returns an empty list. If Matkahuolto's search does not answer, the route
 returns `503` with a message you can show to customers. Results are cached for an hour.
+
+Send `dangerous_goods` or `limited_quantity` when the cart holds such products (see
+[Dangerous goods](#dangerous-goods)). The storefront decides when: the booking doesn't check
+whether the pickup point accepts them.
 
 ### Storefront: save the customer's choice
 
@@ -375,6 +381,51 @@ from the current settings.
 The settings are saved in the shipping option's `data` and the product's `metadata`, under
 `matkahuolto_services`.
 
+#### Several parcels
+
+An order packed in more than one box can go out as one shipment of 2–10 parcels. The order page's
+Matkahuolto card shows **Ship in several parcels** when the order has items waiting to be
+fulfilled. In the drawer, choose the items and quantities, the number of parcels, and each
+parcel's weight and box size in centimetres. The weights start as an even split of the items'
+weight; the box sizes give the shipment's volume, which Matkahuolto requires for several parcels.
+**Create fulfillment and book** creates the fulfillment and books it: one shipment number, and one
+label page per parcel.
+
+Medusa's own **Create fulfillment** still books one parcel. XXS and XXS letterbox parcels are
+always one parcel, so the drawer isn't offered for them. Dangerous goods can't go in several
+parcels: fulfil them on their own with Medusa's **Create fulfillment**.
+
+The drawer uses `POST /admin/matkahuolto/orders/:id/fulfillments`, which runs Medusa's
+`createOrderFulfillmentWorkflow` with the parcels in `additional_data.matkahuolto_parcels`.
+
+#### Dangerous goods
+
+Products that are limited quantities (LQ) or dangerous goods (VA), such as perfumes or aerosols,
+are booked with Matkahuolto's LQ or VA service and their hazard details. Set them on the product
+page's **Matkahuolto dangerous goods** section: the type, UN number, ADR class, packing group,
+description, optional technical name and additional classes, and the hazardous weight of one
+unit. They're saved in the product's `metadata` under `matkahuolto_dangerous_goods`.
+
+A fulfillment with such products gets the LQ and/or VA service and one hazard entry per product,
+weighing the unit's hazardous weight times the quantity fulfilled. The booking is refused, with a
+message on the order page, when:
+
+- the parcel would hold more than 3 kinds of dangerous goods (Matkahuolto's limit per parcel):
+  fulfil them in separate shipments;
+- the shipment has several parcels;
+- the parcel goes abroad;
+- a product's details are incomplete, e.g. after editing the metadata by hand.
+
+The details are read from the products right before each booking, so a correction applies to
+open orders too. The order page lists the order's dangerous goods as they were when the order was
+placed or last fulfilled. Fulfillments created in the admin, with Medusa's **Create fulfillment**
+or **Ship in several parcels**, read the products' details automatically. Custom code that runs
+Medusa's fulfillment workflow itself must first call
+`refreshOrderDangerousGoods(orderId, { query, orders })` from
+`@froze-labs/medusa-plugin-matkahuolto/lib/shipments/order-dangerous-goods`, with Medusa's query
+and the Order Module service. Booking is refused unless that was done in the last 15 minutes, so
+an order is never booked from out-of-date details.
+
 #### Cancelling
 
 Cancelling a fulfillment in Medusa deletes the shipment in Matkahuolto. If Matkahuolto does not
@@ -487,8 +538,13 @@ Booking and labels:
 - Which parcel a shipping method books is saved on it at checkout, or when the order's services
   are worked out. A parcel for an address added outside the storefront's cart flow is booked once
   its services are worked out (see [Additional services](#additional-services)).
-- Each fulfillment is booked as one parcel, weighing the sum of its items. Multi-parcel
-  shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
+- Medusa's **Create fulfillment** books one parcel, weighing the sum of its items. Several parcels
+  are booked from **Ship in several parcels**, at most 10 per shipment.
+- The shipment volume sent with several parcels is taken to be in cubic metres. Matkahuolto
+  doesn't document the unit; the sandbox refuses large values, such as 50, as too large.
+- For a shipment of several parcels, Matkahuolto's reply names only the first parcel's number,
+  so the fulfillment records only that one.
+- Dangerous goods are booked only within Finland, and one parcel per shipment.
 - A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
   be cancelled in Medusa. Cancel fulfillments in Medusa rather than in Matkahuolto's service.
 - If Matkahuolto does not answer a booking, the fulfillment is not created, but the shipment may
@@ -525,9 +581,9 @@ Returns:
 
 Additional services:
 
-- Dangerous goods (VA) and limited quantity (LQ) are not offered: Matkahuolto needs
-  hazardous-material details for them. Delivery services, such as handing over personally, and
-  the outdoor locker exclusion are not offered either: they don't suit pickup-point parcels.
+- Delivery services, such as handing over personally, and the outdoor locker exclusion are not
+  offered: they don't suit pickup-point parcels. Dangerous goods (VA) and limited quantity (LQ)
+  are set per product, as described under [Dangerous goods](#dangerous-goods).
 - An order's services are saved a moment after it is placed. A fulfillment created before that,
   or for an order whose services couldn't be saved, is refused until **Work out services** is used
   on the order page. That uses the settings at that moment, not when the order was placed.
@@ -566,6 +622,10 @@ Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in p
   parcel labels print it.
 - Home delivery and business parcels are accepted without the receiver's phone number, and with
   extended storage; the plugin sends extended storage only with pickup-point parcels.
+- LQ and VA are accepted on every parcel in Finland, and LQ on an international home parcel is
+  refused, so the plugin books dangerous goods in Finland only.
+- The booking doesn't check that a pickup point accepts dangerous goods, as the saved pickup point
+  doesn't say; use the `dangerous_goods` and `limited_quantity` search filters at checkout.
 
 ## Local development
 
@@ -613,12 +673,12 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking, combining labels into one PDF |
-| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, printing many labels, services, returns) and the storefront returns check |
+| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking (several parcels, dangerous goods), combining labels into one PDF |
+| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, printing many labels, services, returns, multi-parcel fulfillments), the storefront returns check and the dangerous-goods refresh before Medusa's fulfillments |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows and the workflow hook that stores labels |
-| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, shipments and return parcels; additional services on products and stock locations; the unprinted-labels line above the order list. Admin page: **Matkahuolto labels** |
-| `src/subscribers` | Saves a new order's additional services; books return parcels |
+| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, dangerous goods, shipments, return parcels and the multi-parcel drawer; additional services and dangerous goods on products, additional services on stock locations; the unprinted-labels line above the order list. Admin page: **Matkahuolto labels** |
+| `src/subscribers` | Saves a new order's additional services and dangerous goods; books return parcels |
 | `src/modules`, `src/links` | Data models, module links |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
 
