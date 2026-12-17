@@ -158,6 +158,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     const shipment = await this.shipments_.book(
       buildShipmentRequest({
         booking,
+        product: "pickup_point_parcel",
         pickupPointId,
         receiver: {
           name:
