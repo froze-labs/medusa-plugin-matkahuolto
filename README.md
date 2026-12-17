@@ -11,16 +11,16 @@ Matkahuolto fulfillment plugin for Medusa.
 
 ### Shipping methods
 
-The plugin books pickup-point parcels with Matkahuolto when a fulfillment is created (see
-[Booking shipments](#booking-shipments)), and return parcels when a return is created (see
-[Returns](#returns)). The other methods are not supported yet.
+The plugin books pickup-point parcels, home delivery and business parcels with Matkahuolto when a
+fulfillment is created (see [Booking shipments](#booking-shipments)), and return parcels when a
+return is created (see [Returns](#returns)). The other methods are not supported yet.
 
 | Shipping method | Status |
 | --- | --- |
 | Pickup-point parcel (Lähellä-paketti), with pickup-point search | ✅ |
-| Parcel to a delivery point (Jakopaketti) | ⏳ |
-| Home delivery (Kotijakelu) | ⏳ |
-| Express parcel (Pikapaketti) | ⏳ |
+| Home delivery to the receiver's address (Kotijakelu) | ✅ |
+| Business parcel to the receiver's address (Jakopaketti) | ✅ |
+| Express parcel (Pikapaketti) | ❓ Not available through Matkahuolto's API |
 | XXS parcel and XXS letterbox delivery | ⏳ |
 | Return parcel from Finland (Asiakaspalautus) | ✅ |
 | International pickup-point and delivery parcels | ⏳ |
@@ -181,9 +181,16 @@ values, so credentials do not end up in logs. Unknown options are rejected, so t
 
 ### Shipping option
 
-In the Medusa admin, create a shipping option with the `matkahuolto_matkahuolto` provider and its
-**Matkahuolto pickup-point parcel** fulfillment option. Set its price as a flat rate: the plugin
-does not calculate prices.
+In the Medusa admin, create a shipping option with the `matkahuolto_matkahuolto` provider and one
+of its fulfillment options. Set its price as a flat rate: the plugin does not calculate prices.
+
+| Fulfillment option | Sends the parcel to | At checkout |
+| --- | --- | --- |
+| **Matkahuolto pickup-point parcel** | The pickup point the customer chose | The storefront sends the pickup point |
+| **Matkahuolto home delivery** | The order's shipping address | Nothing extra |
+| **Matkahuolto business parcel** | The order's shipping address, to its company when it has one | Nothing extra |
+
+Make one shipping option per method you offer.
 
 For returns, create a return shipping option with the same provider and its **Matkahuolto return
 parcel** fulfillment option (see [Returns](#returns)).
@@ -242,15 +249,18 @@ Content-Type: application/json
 ```
 
 The plugin checks the id with Matkahuolto and saves the pickup point's name, address and opening
-hours on the shipping method; other keys in `data` are dropped. An unknown id is rejected with `400`; if
+hours on the shipping method; other keys in `data` are dropped. Home delivery and business parcels
+need no `data`: anything sent is dropped. An unknown id is rejected with `400`; if
 Matkahuolto's search does not answer, the request fails with `500` and a message asking the customer
 to try again. The admin shows the pickup point on the order page.
 
 ### Booking shipments
 
-With the `booking` options set, creating a fulfillment for an order books a pickup-point parcel
-with Matkahuolto, to the pickup point the customer chose. The sender is the one in the options;
-the receiver is the order's shipping address, with the order's email. The order's display id is
+With the `booking` options set, creating a fulfillment for an order books its parcel with
+Matkahuolto: a pickup-point parcel to the pickup point the customer chose, or home delivery or a
+business parcel to the order's shipping address. The sender is the one in the options; the
+receiver is the order's shipping address, with the order's email. A business parcel is addressed
+to the shipping address's company when it has one, otherwise to the person. The order's display id is
 the sender's reference. The shipment number becomes the fulfillment's tracking number, and the
 admin order page lists the order's shipments with a **Download label** button.
 
@@ -258,7 +268,9 @@ Each fulfillment is one parcel, weighing the sum of its items. Medusa refuses th
 and nothing is booked, if:
 
 - an item has no weight (see [Weights](#weights));
-- the order has no Matkahuolto pickup point;
+- a pickup-point parcel's order has no Matkahuolto pickup point;
+- a home delivery's or business parcel's shipping address has no street address, postal code or
+  city;
 - Matkahuolto refuses the shipment: the message says why, e.g. the parcel is too heavy.
 
 If Matkahuolto does not answer the booking, the fulfillment is not created, but the shipment may
@@ -313,12 +325,12 @@ the PDF.
 
 #### Additional services
 
-Matkahuolto can add services to a parcel. The plugin offers those that suit pickup-point parcels:
+Matkahuolto can add services to a parcel. The plugin offers these:
 
 | Service | Code |
 | --- | --- |
 | Handle with care | `EK` |
-| Extended storage (7 days) | `SP1` |
+| Extended storage (7 days), pickup-point parcels only | `SP1` |
 | Age verification (18+) | `IR18` |
 | Age verification (20+) | `IR20` |
 
@@ -331,7 +343,9 @@ Set them in the Medusa admin:
   every parcel that contains the product, e.g. an age check for age-restricted goods.
 
 A parcel gets the services of its shipping option and of all its products. If it needs both age
-checks, it gets only 20+.
+checks, it gets only 20+. Extended storage is sent only with pickup-point parcels; on home
+delivery and business parcels it is left out, and the stock location page doesn't offer it for
+those shipping options. On home delivery and business parcels the label shows the age check.
 
 The services are worked out from the cart when the order is placed and saved on the order, so the
 booking adds exactly the services the order was placed with. Later changes to the settings don't
@@ -440,8 +454,12 @@ only (`not_booked`). Book them in Matkahuolto's own service.
 
 Booking and labels:
 
-- Only pickup-point parcels can be booked. The other shipping methods in [Features](#features)
-  are not supported yet.
+- Pickup-point parcels, home delivery and business parcels can be booked. The other shipping
+  methods in [Features](#features) are not supported yet. Express parcels (Pikapaketti) are not
+  among the products Matkahuolto's API books.
+- Which parcel a shipping method books is saved on it at checkout, or when the order's services
+  are worked out. A home delivery or business parcel added outside the storefront's cart flow is
+  booked once its services are worked out (see [Additional services](#additional-services)).
 - Each fulfillment is booked as one parcel, weighing the sum of its items. Multi-parcel
   shipments are not supported yet: Matkahuolto also needs the shipment's volume for them.
 - A shipment deleted in Matkahuolto's own service can't be deleted again, so its fulfillment can't
@@ -505,7 +523,8 @@ Checkout and pickup points:
   because its API answers such searches with a server error. If Matkahuolto changes the wording,
   those searches return `503` instead of an empty list.
 - Shipping methods added outside the storefront's cart flow, such as on draft orders, don't go
-  through the pickup-point check, so they have no pickup point and can't be booked.
+  through the pickup-point check, so pickup-point parcels added that way have no pickup point and
+  can't be booked.
 
 Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in production:
 
@@ -516,8 +535,11 @@ Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in p
   at checkout, so this only matters if the pickup point closes after the order.
 - Bookings of pickup-point parcels are accepted with delivery services too, so acceptance doesn't
   show which services apply to pickup-point parcels.
-- Age verification is accepted but not printed on the label, so it is not confirmed how the
-  pickup point is told to check the customer's age.
+- Age verification is accepted but not printed on a pickup-point parcel's label, so it is not
+  confirmed how the pickup point is told to check the customer's age. Home delivery and business
+  parcel labels print it.
+- Home delivery and business parcels are accepted without the receiver's phone number, and with
+  extended storage; the plugin sends extended storage only with pickup-point parcels.
 
 ## Local development
 
