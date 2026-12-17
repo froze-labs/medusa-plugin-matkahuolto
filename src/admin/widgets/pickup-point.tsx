@@ -5,9 +5,14 @@ import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { type AdditionalServiceCode, serviceLabel } from "../../lib/additional-services"
 import { adminFetch } from "../lib/api"
 import { openLabel } from "../lib/open-label"
-import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder, showsOrderServices } from "../lib/pickup-point"
-import { OUTGOING_PRODUCTS } from "../../lib/shipments/products"
-import { orderServices } from "../lib/services"
+import {
+  addressDeliveriesFromOrder,
+  orderCardHeading,
+  pickupPointsFromOrder,
+  shipmentsFromOrder,
+  showsOrderServices,
+} from "../lib/pickup-point"
+import { orderServices, servicesBlockingBooking } from "../lib/services"
 
 const labels = (codes: string[]) => (codes.length > 0 ? codes.map(serviceLabel).join(", ") : "None")
 
@@ -60,9 +65,8 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
   const shipments = shipmentsFromOrder(order as Parameters<typeof shipmentsFromOrder>[0])
   if (points.length === 0 && deliveries.length === 0 && shipments.length === 0) return null
 
-  // A pickup point names the card; otherwise the order's home delivery or business parcel does.
-  const heading =
-    points.length > 0 || deliveries.length === 0 ? "Matkahuolto pickup point" : OUTGOING_PRODUCTS[deliveries[0]].name
+  const heading = orderCardHeading(order)
+  const blocking = servicesBlockingBooking(order)
 
   return (
     <Container className="divide-y p-0">
@@ -111,6 +115,14 @@ const PickupPointWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
         </div>
       ))}
       {showsOrderServices(order) && <OrderServices orderId={order.id} saved={orderServices(order)} />}
+      {blocking.length > 0 && (
+        <div className="px-6 py-4">
+          <Text size="small" leading="compact" className="text-ui-fg-error">
+            {labels(blocking)} isn&apos;t available for parcels sent abroad, so Matkahuolto can&apos;t book this
+            parcel. Ship it another way, or cancel the order.
+          </Text>
+        </div>
+      )}
       {shipments.length > 0 && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus" leading="compact" className="mb-2">

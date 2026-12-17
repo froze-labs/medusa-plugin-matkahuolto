@@ -152,6 +152,44 @@ describe("buildShipmentRequest for parcels to the receiver's address", () => {
   })
 })
 
+describe("buildShipmentRequest for XXS and international parcels", () => {
+  const receiver = {
+    name: "Teppo Testaaja",
+    phone: "0401111111",
+    email: "teppo@example.com",
+    address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "fi" },
+  }
+  const build = (product: Parameters<typeof buildShipmentRequest>[0]["product"], extra: Record<string, unknown> = {}) =>
+    buildShipmentRequest({ booking, product, receiver, reference: "1001", weightKg: 0.5, services: [], ...extra }).shipments[0]
+
+  it("sends an XXS parcel to its pickup point", () => {
+    const shipment = build("xxs_parcel", { pickupPointId: "7" })
+    expect(shipment.productCode).toBe("84")
+    expect(shipment.parties.destinationServicePoint).toEqual({ servicePointCode: "7" })
+  })
+
+  it("refuses an international pickup-point parcel without a pickup point", () => {
+    expect(() => build("international_pickup_point_parcel")).toThrow("A pickup-point parcel needs a pickup point")
+  })
+
+  it("sends an international business parcel to the company, without a pickup point", () => {
+    const shipment = build("international_business_parcel", {
+      pickupPointId: "7",
+      receiver: { ...receiver, company: "Esimerkki Oy", address: { ...receiver.address, country: "lv" } },
+    })
+    expect(shipment.productCode).toBe("96")
+    expect(shipment.parties.receiver.name).toBe("Esimerkki Oy")
+    expect(shipment.parties.receiver.address.country).toBe("LV")
+    expect(shipment.parties.destinationServicePoint).toBeUndefined()
+  })
+
+  it("sends a letterbox parcel to the address", () => {
+    const shipment = build("xxs_letterbox", { pickupPointId: "7" })
+    expect(shipment.productCode).toBe("37")
+    expect(shipment.parties.destinationServicePoint).toBeUndefined()
+  })
+})
+
 describe("buildReturnRequest", () => {
   const customer = {
     name: "Teppo Testaaja",
@@ -160,6 +198,18 @@ describe("buildReturnRequest", () => {
     address: { street: "Koekatu 2", postalCode: "00990", city: "Esimerkkilä", country: "fi" },
   }
   const shop = { street: "Varastotie 5", postalCode: "00980", city: "Esimerkkilä", country: "fi" }
+
+  it("books a return from abroad as an international return", () => {
+    const fromEstonia = { ...customer, address: { ...customer.address, country: "ee" } }
+    expect(buildReturnRequest({ booking, customer: fromEstonia, shop, reference: "1001", weightKg: 0.8 }).shipments[0].productCode).toBe("91")
+  })
+
+  it("books a return from Finland, or with no country, as a domestic return", () => {
+    for (const country of ["fi", ""]) {
+      const from = { ...customer, address: { ...customer.address, country } }
+      expect(buildReturnRequest({ booking, customer: from, shop, reference: "1001", weightKg: 0.8 }).shipments[0].productCode).toBe("81")
+    }
+  })
 
   it("builds a return parcel from the customer to the shop, paid by the shop, with an activation code", () => {
     expect(buildReturnRequest({ booking, customer, shop, reference: "1001", weightKg: 0.8 })).toEqual({

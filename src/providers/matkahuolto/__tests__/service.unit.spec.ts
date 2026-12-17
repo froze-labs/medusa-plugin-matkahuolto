@@ -25,11 +25,16 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
     expect(MatkahuoltoFulfillmentProviderService.identifier).toBe("matkahuolto")
   })
 
-  it("offers pickup-point parcel, home delivery, business parcel and return parcel options", async () => {
+  it("offers every outgoing product and the return parcel", async () => {
     await expect(service.getFulfillmentOptions()).resolves.toEqual([
       { id: "pickup_point_parcel", name: "Matkahuolto pickup-point parcel" },
       { id: "home_parcel", name: "Matkahuolto home delivery" },
       { id: "business_parcel", name: "Matkahuolto business parcel" },
+      { id: "xxs_parcel", name: "Matkahuolto XXS parcel" },
+      { id: "xxs_letterbox", name: "Matkahuolto XXS letterbox parcel" },
+      { id: "international_pickup_point_parcel", name: "Matkahuolto international pickup-point parcel" },
+      { id: "international_business_parcel", name: "Matkahuolto international business parcel" },
+      { id: "international_home_parcel", name: "Matkahuolto international home delivery" },
       { id: "return_parcel", name: "Matkahuolto return parcel", is_return: true },
     ])
   })
@@ -62,6 +67,20 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       ;(provider as any).pickupPoints_ = { getById }
       return provider
     }
+
+    it("checks the pickup point for an XXS parcel and saves the product", async () => {
+      const getById = jest.fn().mockResolvedValue(point)
+      const data = await withClient(getById).validateFulfillmentData({ id: "xxs_parcel" }, { pickup_point_id: "9001" }, {} as any)
+      expect(getById).toHaveBeenCalledWith("9001")
+      expect(data).toEqual({ pickup_point_id: "9001", pickup_point: point, matkahuolto_product: "xxs_parcel" })
+    })
+
+    it("saves only the product for a letterbox parcel", async () => {
+      const getById = jest.fn()
+      const data = await withClient(getById).validateFulfillmentData({ id: "xxs_letterbox" }, { pickup_point_id: "7" }, {} as any)
+      expect(data).toEqual({ matkahuolto_product: "xxs_letterbox" })
+      expect(getById).not.toHaveBeenCalled()
+    })
 
     it("stores only the chosen pickup point, as Matkahuolto describes it", async () => {
       const getById = jest.fn().mockResolvedValue(point)
@@ -256,6 +275,91 @@ describe("MatkahuoltoFulfillmentProviderService", () => {
       expect(shipment.parties).not.toHaveProperty("destinationServicePoint")
       expect(shipment.additionalServices).toEqual([{ additionalServiceCode: "EK" }])
       expect(result.data).toMatchObject({ matkahuolto: { product: "home_parcel", additional_services: ["EK"] } })
+    })
+
+    const abroad = (country_code: string) => ({ delivery_address: { ...fulfillment.delivery_address, country_code } })
+    const refusal = async (methodData: Record<string, unknown>, f: unknown = fulfillment, o: unknown = order) => {
+      const book = jest.fn()
+      const error = await withShipments({ book })
+        .createFulfillment({ matkahuolto_services: [], ...methodData }, items, o as any, f as any)
+        .catch((e) => e)
+      expect(book).not.toHaveBeenCalled()
+      expect(error).toBeInstanceOf(MedusaError)
+      return error.message
+    }
+
+    it("books an international home delivery to Sweden without services", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "70722153007905774", parcelNumbers: [], label: null })
+      await withShipments({ book }).createFulfillment(
+        { matkahuolto_product: "international_home_parcel", matkahuolto_services: ["EK"] },
+        items,
+        order as any,
+        abroad("se") as any
+      )
+      const [shipment] = book.mock.calls[0][0].shipments
+      expect(shipment.productCode).toBe("97")
+      expect(shipment.parties.receiver.address.country).toBe("SE")
+      expect(shipment).not.toHaveProperty("additionalServices")
+    })
+
+    it("refuses a domestic parcel to an address abroad", async () => {
+      await expect(refusal({ matkahuolto_product: "home_parcel" }, abroad("se"))).resolves.toBe(
+        "Matkahuolto home delivery only goes to addresses in Finland, and this order ships to SE"
+      )
+    })
+
+    it("refuses an international parcel to Finland", async () => {
+      await expect(refusal({ matkahuolto_product: "international_home_parcel" })).resolves.toBe(
+        "Matkahuolto international home delivery goes abroad: choose a domestic Matkahuolto option for an address in Finland"
+      )
+    })
+
+    it("refuses a pickup point in another country than the address", async () => {
+      const methodData = {
+        matkahuolto_product: "international_pickup_point_parcel",
+        pickup_point_id: "67044",
+        pickup_point: { id: "67044", address: { country_code: "EE" } },
+      }
+      await expect(refusal(methodData, abroad("lv"))).resolves.toBe("The pickup point is in EE, but the order ships to LV")
+    })
+
+    it("books a pickup point whose country isn't stored", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH5", parcelNumbers: ["MH5"], label: null })
+      await withShipments({ book }).createFulfillment(
+        { ...data, matkahuolto_product: "xxs_parcel" },
+        items,
+        order as any,
+        fulfillment as any
+      )
+      expect(book.mock.calls[0][0].shipments[0].productCode).toBe("84")
+    })
+
+    it("books a letterbox parcel of exactly 1 kg", async () => {
+      const book = jest.fn().mockResolvedValue({ shipmentNumber: "MH6", parcelNumbers: ["MH6"], label: null })
+      const light = { ...order, items: [{ ...order.items[0], variant: { weight: 500 } }] }
+      await withShipments({ book }).createFulfillment(
+        { matkahuolto_product: "xxs_letterbox", matkahuolto_services: [] },
+        items,
+        light as any,
+        fulfillment as any
+      )
+      expect(book.mock.calls[0][0].shipments[0]).toMatchObject({ productCode: "37", shipmentWeight: 1 })
+    })
+
+    it("refuses a letterbox parcel over 1 kg", async () => {
+      await expect(refusal({ matkahuolto_product: "xxs_letterbox" })).resolves.toBe(
+        "The parcel weighs 1.5 kg, over the 1 kg limit of a Matkahuolto XXS letterbox parcel"
+      )
+    })
+
+    it("refuses age verification on an international parcel", async () => {
+      for (const code of ["IR18", "IR20"]) {
+        await expect(
+          refusal({ matkahuolto_product: "international_home_parcel", matkahuolto_services: [code] }, abroad("se"))
+        ).resolves.toBe(
+          "Age verification isn't available for parcels sent abroad, so this order can't be booked as Matkahuolto international home delivery"
+        )
+      }
     })
 
     it("books a business parcel to the address's company", async () => {

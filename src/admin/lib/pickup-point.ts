@@ -1,4 +1,4 @@
-import { methodProduct } from "../../lib/shipments/products"
+import { methodProduct, OUTGOING_PRODUCTS, type OutgoingProduct } from "../../lib/shipments/products"
 export type OrderPickupPoint = {
   id: string
   name: string
@@ -104,13 +104,21 @@ export function shipmentsFromOrder(order: { fulfillments?: FulfillmentLike[] | n
   return shipments
 }
 
-/** The order's Matkahuolto parcels that go to the shipping address: home delivery and business parcels. */
-export function addressDeliveriesFromOrder(order: {
-  shipping_methods?: ShippingMethodLike[] | null
-}): ("home_parcel" | "business_parcel")[] {
+/** The order's Matkahuolto parcels that go to the shipping address rather than a pickup point. */
+export function addressDeliveriesFromOrder(order: { shipping_methods?: ShippingMethodLike[] | null }): OutgoingProduct[] {
   return (order.shipping_methods ?? [])
     .map((method) => methodProduct(method.data))
-    .filter((product): product is "home_parcel" | "business_parcel" => product === "home_parcel" || product === "business_parcel")
+    .filter((product): product is OutgoingProduct => product !== null && !OUTGOING_PRODUCTS[product].pickupPoint)
+}
+
+/**
+ * The order card's heading: the first Matkahuolto parcel's name ("Matkahuolto pickup point" for a
+ * pickup-point parcel), or "Matkahuolto shipments" when no shipping method names a parcel.
+ */
+export function orderCardHeading(order: { shipping_methods?: ShippingMethodLike[] | null }): string {
+  const product = (order.shipping_methods ?? []).map((method) => methodProduct(method.data)).find((p) => p !== null)
+  if (!product) return "Matkahuolto shipments"
+  return product === "pickup_point_parcel" ? "Matkahuolto pickup point" : OUTGOING_PRODUCTS[product].name
 }
 
 /** Whether the order card shows the order's additional services: any Matkahuolto parcel the plugin can book. */

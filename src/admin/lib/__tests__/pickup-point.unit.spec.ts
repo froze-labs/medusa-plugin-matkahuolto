@@ -1,4 +1,10 @@
-import { addressDeliveriesFromOrder, pickupPointsFromOrder, shipmentsFromOrder, showsOrderServices } from "../pickup-point"
+import {
+  addressDeliveriesFromOrder,
+  orderCardHeading,
+  pickupPointsFromOrder,
+  shipmentsFromOrder,
+  showsOrderServices,
+} from "../pickup-point"
 
 describe("pickupPointsFromOrder", () => {
   it("reads the pickup point stored on shipping methods", () => {
@@ -125,5 +131,27 @@ describe("showsOrderServices", () => {
 
   it("hides them on an order with no Matkahuolto delivery", () => {
     expect(showsOrderServices({ shipping_methods: [{ data: {} }] })).toBe(false)
+  })
+})
+
+describe("XXS and international parcels on the order card", () => {
+  it("lists a letterbox parcel as an address delivery", () => {
+    expect(addressDeliveriesFromOrder({ shipping_methods: [{ data: { matkahuolto_product: "xxs_letterbox" } }] })).toEqual([
+      "xxs_letterbox",
+    ])
+  })
+
+  it("heads the card with an XXS parcel's name", () => {
+    expect(orderCardHeading({ shipping_methods: [{ data: { matkahuolto_product: "xxs_parcel", pickup_point_id: "7" } }] })).toBe(
+      "Matkahuolto XXS parcel"
+    )
+  })
+
+  it("keeps the pickup-point heading for a pickup-point parcel", () => {
+    expect(orderCardHeading({ shipping_methods: [{ data: { pickup_point_id: "7" } }] })).toBe("Matkahuolto pickup point")
+  })
+
+  it("heads an order with no saved product as Matkahuolto shipments", () => {
+    expect(orderCardHeading({ shipping_methods: [{ data: {} }] })).toBe("Matkahuolto shipments")
   })
 })

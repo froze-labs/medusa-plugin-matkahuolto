@@ -9,6 +9,9 @@ export const PICKUP_POINT_PARCEL_PRODUCT = OUTGOING_PRODUCTS.pickup_point_parcel
 /** Matkahuolto's product code for a return parcel from a customer in Finland. */
 export const RETURN_PARCEL_PRODUCT = "81"
 
+/** Matkahuolto's product code for a return parcel from a customer abroad. */
+export const INTERNATIONAL_RETURN_PARCEL_PRODUCT = "91"
+
 type Address = { streetAddress: string; postalCode: string; city: string; country: string }
 
 type Party = {
@@ -47,11 +50,10 @@ export type Receiver = {
 }
 
 /**
- * A booking of one outgoing parcel: a pickup-point parcel, home delivery or a business parcel.
- * Matkahuolto bills the sender, whose customer number goes on the sender: with payer code SENDER
- * that is what Matkahuolto accepts. A pickup-point parcel goes to the pickup point (the id from
- * Matkahuolto's pickup-point search); the others go to the receiver's address. A business parcel
- * is addressed to the receiver's company when there is one.
+ * A booking of one outgoing parcel. Matkahuolto bills the sender, whose customer number goes on
+ * the sender: with payer code SENDER that is what Matkahuolto accepts. Pickup-point products go to
+ * the pickup point (the id from Matkahuolto's pickup-point search); the others go to the
+ * receiver's address. Business parcels are addressed to the receiver's company when there is one.
  */
 export function buildShipmentRequest(input: {
   booking: BookingOptions
@@ -65,16 +67,17 @@ export function buildShipmentRequest(input: {
   const { booking, receiver, product } = input
   const sender = booking.sender
   const pickupPointId = input.pickupPointId?.trim() ?? ""
-  if (product === "pickup_point_parcel" && !pickupPointId) {
+  const info = OUTGOING_PRODUCTS[product]
+  if (info.pickupPoint && !pickupPointId) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "A pickup-point parcel needs a pickup point")
   }
   const company = receiver.company?.trim() ?? ""
-  const receiverName = product === "business_parcel" && company ? company : receiver.name
+  const receiverName = info.toCompany && company ? company : receiver.name
 
   return {
     shipments: [
       {
-        productCode: OUTGOING_PRODUCTS[product].code,
+        productCode: info.code,
         payerCode: "SENDER",
         labelSize: booking.labelSize,
         parcelCount: 1,
@@ -108,7 +111,7 @@ export function buildShipmentRequest(input: {
               country: receiver.address.country.toUpperCase(),
             },
           }),
-          ...(product === "pickup_point_parcel" ? { destinationServicePoint: { servicePointCode: pickupPointId } } : {}),
+          ...(info.pickupPoint ? { destinationServicePoint: { servicePointCode: pickupPointId } } : {}),
         },
       },
     ],
@@ -119,7 +122,8 @@ export function buildShipmentRequest(input: {
  * A booking of one return parcel from the customer to the shop. The shop pays as the receiver, so
  * its customer number goes on the receiver: that is what Matkahuolto accepts with payer code
  * RECEIVER. The customer may drop the parcel at any Matkahuolto point, so there is no destination
- * point. Matkahuolto gives an activation code with the label.
+ * point. Matkahuolto gives an activation code with the label. A customer outside Finland sends an
+ * international return.
  */
 export function buildReturnRequest(input: {
   booking: BookingOptions
@@ -131,10 +135,11 @@ export function buildReturnRequest(input: {
   weightKg: number
 }): ShipmentRequest {
   const { booking, customer, shop } = input
+  const country = customer.address.country.trim().toUpperCase()
   return {
     shipments: [
       {
-        productCode: RETURN_PARCEL_PRODUCT,
+        productCode: country && country !== "FI" ? INTERNATIONAL_RETURN_PARCEL_PRODUCT : RETURN_PARCEL_PRODUCT,
         payerCode: "RECEIVER",
         requestActivationCode: true,
         labelSize: booking.labelSize,

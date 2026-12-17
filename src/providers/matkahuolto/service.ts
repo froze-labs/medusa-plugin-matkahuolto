@@ -17,6 +17,7 @@ import {
   methodProduct,
   OUTGOING_PRODUCTS,
   PRODUCT_KEY,
+  servicesBlockingProduct,
   servicesForProduct,
 } from "../../lib/shipments/products"
 import { buildShipmentRequest, shipmentWeightKg } from "../../lib/shipments/request"
@@ -38,13 +39,12 @@ type InjectedDependencies = {
 export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
 export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
-export const HOME_PARCEL = "home_parcel"
-export const BUSINESS_PARCEL = "business_parcel"
 export const RETURN_PARCEL = RETURN_PARCEL_OPTION
 
 /**
- * Matkahuolto fulfillment provider. Offers pickup-point parcel, home delivery, business parcel
- * and return parcel options, checks the customer's pickup point against Matkahuolto at checkout,
+ * Matkahuolto fulfillment provider. Offers an option for each outgoing product (pickup-point,
+ * home, business and XXS parcels in Finland, and pickup-point, business and home parcels abroad)
+ * and a return parcel option, checks the customer's pickup point against Matkahuolto at checkout,
  * and books and cancels shipments when the plugin's `booking` options are set.
  */
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
@@ -72,9 +72,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
     return [
-      { id: PICKUP_POINT_PARCEL, name: OUTGOING_PRODUCTS.pickup_point_parcel.name },
-      { id: HOME_PARCEL, name: OUTGOING_PRODUCTS.home_parcel.name },
-      { id: BUSINESS_PARCEL, name: OUTGOING_PRODUCTS.business_parcel.name },
+      ...Object.entries(OUTGOING_PRODUCTS).map(([id, product]) => ({ id, name: product.name })),
       { id: RETURN_PARCEL, name: "Matkahuolto return parcel", is_return: true },
     ]
   }
@@ -85,17 +83,19 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
 
   /**
    * Saves on the shipping method which parcel to book: Medusa gives the provider only the
-   * method's data when booking. For a pickup-point parcel, also checks the pickup point the
-   * customer chose and stores Matkahuolto's details of it, so the order keeps the address even if
-   * the point later closes. Home delivery and business parcels go to the shipping address.
+   * method's data when booking. For products that go to a pickup point, also checks the pickup
+   * point the customer chose and stores Matkahuolto's details of it, so the order keeps the address
+   * even if the point later closes. The other products go to the shipping address.
    */
   async validateFulfillmentData(
     optionData: Record<string, unknown>,
     data: Record<string, unknown>,
     _context: ValidateFulfillmentDataContext
   ): Promise<Record<string, unknown>> {
-    if (optionData.id === HOME_PARCEL || optionData.id === BUSINESS_PARCEL) {
-      return { [PRODUCT_KEY]: optionData.id }
+    // An option this plugin doesn't know is treated as a pickup-point parcel, as before.
+    const product = isOutgoingProduct(optionData.id) ? optionData.id : PICKUP_POINT_PARCEL
+    if (!OUTGOING_PRODUCTS[product].pickupPoint) {
+      return { [PRODUCT_KEY]: product }
     }
 
     const id = typeof data.pickup_point_id === "string" ? data.pickup_point_id.trim() : ""
@@ -126,7 +126,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     }
 
     // Only what the plugin checked is stored: other keys sent by the storefront are dropped.
-    return { pickup_point_id: id, pickup_point: point, [PRODUCT_KEY]: PICKUP_POINT_PARCEL }
+    return { pickup_point_id: id, pickup_point: point, [PRODUCT_KEY]: product }
   }
 
   async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {
@@ -160,7 +160,8 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     }
 
     const pickupPointId = typeof data.pickup_point_id === "string" ? data.pickup_point_id : ""
-    if (product === PICKUP_POINT_PARCEL && !pickupPointId) {
+    const info = OUTGOING_PRODUCTS[product]
+    if (info.pickupPoint && !pickupPointId) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "This order has no Matkahuolto pickup point, so the shipment can't be booked"
@@ -175,11 +176,17 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
           'can\'t be booked. Open the order in the admin and choose "Work out services".'
       )
     }
+    if (servicesBlockingProduct(product, saved).length > 0) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `Age verification isn't available for parcels sent abroad, so this order can't be booked as ${info.name}`
+      )
+    }
     const services = servicesForProduct(product, saved)
 
     const weightKg = shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
     const address = fulfillment.delivery_address ?? ({} as Partial<FulfillmentDTO["delivery_address"]>)
-    if (product !== PICKUP_POINT_PARCEL) {
+    if (!info.pickupPoint) {
       const missing = [
         [address.address_1, "street address"],
         [address.postal_code, "postal code"],
@@ -191,6 +198,32 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
           `The shipping address has no ${missing[1]}, so the parcel can't be booked`
         )
       }
+    }
+    const country = (address.country_code?.trim() || "FI").toUpperCase()
+    if (!info.international && country !== "FI") {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `${info.name} only goes to addresses in Finland, and this order ships to ${country}`
+      )
+    }
+    if (info.international && country === "FI") {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `${info.name} goes abroad: choose a domestic Matkahuolto option for an address in Finland`
+      )
+    }
+    const pointCountry = info.pickupPoint ? storedPickupPointCountry(data) : ""
+    if (pointCountry && pointCountry !== country) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `The pickup point is in ${pointCountry}, but the order ships to ${country}`
+      )
+    }
+    if (info.maxWeightKg !== undefined && weightKg > info.maxWeightKg) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `The parcel weighs ${Number(weightKg.toFixed(3))} kg, over the ${info.maxWeightKg} kg limit of a ${info.name}`
+      )
     }
     const customer = (order as { customer?: { email?: string | null } | null } | undefined)?.customer
     const orderNumber = (order as { custom_display_id?: string | null } | undefined)?.custom_display_id ?? order?.display_id
@@ -308,3 +341,12 @@ function notImplemented(method: string): MedusaError {
 }
 
 export default MatkahuoltoFulfillmentProviderService
+
+/** The country of the pickup point stored at checkout, upper case; empty when none is stored. */
+function storedPickupPointCountry(data: Record<string, unknown>): string {
+  const point = data.pickup_point
+  if (!point || typeof point !== "object") return ""
+  const address = (point as { address?: unknown }).address
+  const code = address && typeof address === "object" ? (address as { country_code?: unknown }).country_code : undefined
+  return typeof code === "string" ? code.trim().toUpperCase() : ""
+}
