@@ -11,7 +11,7 @@ function container(savedServices: string[]) {
               id: "order_1",
               items: [{ variant: { product: { metadata: { matkahuolto_services: { IR18: true } } } } }],
               shipping_methods: [
-                { id: "sm_1", shipping_option_id: "so_1", data: { pickup_point_id: "8149", matkahuolto_services: savedServices } },
+                { id: "sm_1", shipping_option_id: "so_1", data: { pickup_point_id: "8149", matkahuolto_services: savedServices, matkahuolto_dangerous_goods: {} } },
               ],
             },
           ],
@@ -38,7 +38,7 @@ describe("order edit subscriber", () => {
     await handler({ event: { data: { order_id: "order_1" } }, container: c } as any)
 
     expect(c.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"] } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_dangerous_goods: {} } },
     ])
   })
 })
