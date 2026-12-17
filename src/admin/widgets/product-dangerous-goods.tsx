@@ -6,8 +6,8 @@ import { adminFetch } from "../lib/api"
 import {
   DANGEROUS_GOODS_KEY,
   DANGEROUS_GOODS_TYPE_LABELS,
-  dangerousGoodsForm,
   dangerousGoodsFormProblems,
+  dangerousGoodsFormState,
   dangerousGoodsSetting,
   type DangerousGoodsForm,
 } from "../lib/dangerous-goods"
@@ -34,8 +34,10 @@ const Field = ({
 )
 
 const ProductDangerousGoodsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) => {
-  const [saved, setSaved] = useState(() => dangerousGoodsForm(product.metadata?.[DANGEROUS_GOODS_KEY]))
-  const [form, setForm] = useState<DangerousGoodsForm>(saved)
+  const [initial] = useState(() => dangerousGoodsFormState(product.metadata?.[DANGEROUS_GOODS_KEY]))
+  // Incomplete saved details count as unsaved, so they can be completed or cleared with Save.
+  const [saved, setSaved] = useState<DangerousGoodsForm | null>(initial.incomplete ? null : initial.form)
+  const [form, setForm] = useState<DangerousGoodsForm>(initial.form)
   const [saving, setSaving] = useState(false)
   const problems = dangerousGoodsFormProblems(form)
   const changed = JSON.stringify(form) !== JSON.stringify(saved)
@@ -119,7 +121,13 @@ const ProductDangerousGoodsWidget = ({ data: product }: DetailWidgetProps<AdminP
             />
           </>
         )}
-        {changed && problems.length > 0 && (
+        {saved === null && (
+        <Text size="small" leading="compact" className="text-ui-fg-error">
+          The saved dangerous-goods details are incomplete, so this product can&apos;t be booked with
+          Matkahuolto. Complete them, or choose Not dangerous goods, and save.
+        </Text>
+      )}
+      {changed && problems.length > 0 && (
           <Text size="small" leading="compact" className="text-ui-fg-error">
             {problems.join(". ")}.
           </Text>

@@ -1,6 +1,7 @@
 import {
   dangerousGoodsForm,
   dangerousGoodsFormProblems,
+  dangerousGoodsFormState,
   dangerousGoodsSetting,
   EMPTY_DANGEROUS_GOODS_FORM,
   orderDangerousGoodsLines,
@@ -37,6 +38,17 @@ describe("dangerous-goods form", () => {
       "Hazardous weight per unit must be more than 0 kg",
     ])
     expect(dangerousGoodsFormProblems(EMPTY_DANGEROUS_GOODS_FORM)).toEqual([])
+  })
+})
+
+describe("dangerousGoodsFormState", () => {
+  it("says when the saved details are incomplete, so they can be fixed or cleared", () => {
+    expect(dangerousGoodsFormState({ type: "LQ", adrClass: "3" })).toEqual({ form: EMPTY_DANGEROUS_GOODS_FORM, incomplete: true })
+  })
+
+  it("is complete for valid or missing details", () => {
+    expect(dangerousGoodsFormState(LQ).incomplete).toBe(false)
+    expect(dangerousGoodsFormState(undefined)).toEqual({ form: EMPTY_DANGEROUS_GOODS_FORM, incomplete: false })
   })
 })
 

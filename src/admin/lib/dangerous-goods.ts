@@ -49,6 +49,14 @@ export function dangerousGoodsForm(setting: unknown): DangerousGoodsForm {
   }
 }
 
+/**
+ * The form for a product's saved details, and whether those are incomplete (e.g. edited by hand):
+ * then every booking of the product is refused, so the page must let them be fixed or cleared.
+ */
+export function dangerousGoodsFormState(setting: unknown): { form: DangerousGoodsForm; incomplete: boolean } {
+  return { form: dangerousGoodsForm(setting), incomplete: parseDangerousGoods(setting) === "invalid" }
+}
+
 const weight = (text: string) => Number(text.trim().replace(",", "."))
 
 /** What stops the form being saved; empty when it can be. */
