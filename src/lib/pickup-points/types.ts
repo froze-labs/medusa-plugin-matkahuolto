@@ -37,5 +37,9 @@ export type PickupPointSearch = {
   /** Two-letter country code in capitals; Matkahuolto assumes FI when left out. */
   countryCode?: string
   filter?: PickupPointFilter
+  /** Only points that accept dangerous goods (VA). */
+  dangerousGoods?: boolean
+  /** Only points that accept limited quantities (LQ). */
+  limitedQuantity?: boolean
   limit?: number
 }

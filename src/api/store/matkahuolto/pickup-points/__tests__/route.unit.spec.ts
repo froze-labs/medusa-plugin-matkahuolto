@@ -76,11 +76,29 @@ describe("GET /store/matkahuolto/pickup-points", () => {
     })
   })
 
+  it("asks for points that accept dangerous goods or limited quantities", async () => {
+    const { call, search } = setup()
+
+    await call({ postal_code: "00990", dangerous_goods: "true", limited_quantity: "true" })
+
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ dangerousGoods: true, limitedQuantity: true }))
+  })
+
+  it("doesn't filter for dangerous goods when told false", async () => {
+    const { call, search } = setup()
+
+    await call({ postal_code: "00990", dangerous_goods: "false" })
+
+    expect(search.mock.calls[0][0]).not.toHaveProperty("dangerousGoods")
+  })
+
   it.each([
     [{}, "postal_code"],
     [{ postal_code: "00990", type: "boats" }, "type"],
     [{ postal_code: "00990", limit: "50" }, "limit"],
     [{ postal_code: "00990", country_code: "FIN" }, "country_code"],
+    [{ postal_code: "00990", dangerous_goods: "yes" }, "dangerous_goods"],
+    [{ postal_code: "00990", limited_quantity: "1" }, "limited_quantity"],
   ])("rejects invalid query %j", async (query, field) => {
     const { call } = setup()
     await expect(call(query as Record<string, string>)).rejects.toMatchObject({

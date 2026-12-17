@@ -61,13 +61,18 @@ export class PickupPointClient {
     }
 
     const filter = filters[search.filter ?? "all"]
+    const features = [
+      ...(filter.additionalFeatures ?? []),
+      ...(search.dangerousGoods ? ["dangerous-goods"] : []),
+      ...(search.limitedQuantity ? ["limited-quantity"] : []),
+    ]
     const response = await this.get("/nearby-pickup-points", {
       streetName: search.streetAddress,
       postalCode: search.postalCode,
       city: search.city,
       country: search.countryCode,
       officeType: filter.officeType,
-      additionalFeatures: filter.additionalFeatures,
+      additionalFeatures: features.length > 0 ? features : undefined,
       maxResults: search.limit,
       includeOpeningHours: true,
     })
