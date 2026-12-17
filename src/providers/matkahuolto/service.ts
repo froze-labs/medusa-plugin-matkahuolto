@@ -12,6 +12,13 @@ import {
 } from "../../lib/pickup-points/client"
 import { getMatkahuoltoApi } from "../../lib/matkahuolto-api"
 import { ShipmentClient } from "../../lib/shipments/client"
+import {
+  isOutgoingProduct,
+  methodProduct,
+  OUTGOING_PRODUCTS,
+  PRODUCT_KEY,
+  servicesForProduct,
+} from "../../lib/shipments/products"
 import { buildShipmentRequest, shipmentWeightKg } from "../../lib/shipments/request"
 import type {
   CreateFulfillmentResult,
@@ -31,12 +38,14 @@ type InjectedDependencies = {
 export type MatkahuoltoProviderOptions = MatkahuoltoOptions
 
 export const PICKUP_POINT_PARCEL = "pickup_point_parcel"
+export const HOME_PARCEL = "home_parcel"
+export const BUSINESS_PARCEL = "business_parcel"
 export const RETURN_PARCEL = RETURN_PARCEL_OPTION
 
 /**
- * Matkahuolto fulfillment provider. Offers a pickup-point parcel option, checks the customer's
- * pickup point against Matkahuolto at checkout, and books and cancels shipments when the plugin's
- * `booking` options are set.
+ * Matkahuolto fulfillment provider. Offers pickup-point parcel, home delivery, business parcel
+ * and return parcel options, checks the customer's pickup point against Matkahuolto at checkout,
+ * and books and cancels shipments when the plugin's `booking` options are set.
  */
 class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = "matkahuolto"
@@ -63,24 +72,32 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
     return [
-      { id: PICKUP_POINT_PARCEL, name: "Matkahuolto pickup-point parcel" },
+      { id: PICKUP_POINT_PARCEL, name: OUTGOING_PRODUCTS.pickup_point_parcel.name },
+      { id: HOME_PARCEL, name: OUTGOING_PRODUCTS.home_parcel.name },
+      { id: BUSINESS_PARCEL, name: OUTGOING_PRODUCTS.business_parcel.name },
       { id: RETURN_PARCEL, name: "Matkahuolto return parcel", is_return: true },
     ]
   }
 
   async validateOption(data: Record<string, unknown>): Promise<boolean> {
-    return data.id === PICKUP_POINT_PARCEL || data.id === RETURN_PARCEL
+    return isOutgoingProduct(data.id) || data.id === RETURN_PARCEL
   }
 
   /**
-   * Checks the pickup point the customer chose and stores Matkahuolto's details of it on the
-   * shipping method, so the order keeps the address even if the point later closes.
+   * Saves on the shipping method which parcel to book: Medusa gives the provider only the
+   * method's data when booking. For a pickup-point parcel, also checks the pickup point the
+   * customer chose and stores Matkahuolto's details of it, so the order keeps the address even if
+   * the point later closes. Home delivery and business parcels go to the shipping address.
    */
   async validateFulfillmentData(
-    _optionData: Record<string, unknown>,
+    optionData: Record<string, unknown>,
     data: Record<string, unknown>,
     _context: ValidateFulfillmentDataContext
   ): Promise<Record<string, unknown>> {
+    if (optionData.id === HOME_PARCEL || optionData.id === BUSINESS_PARCEL) {
+      return { [PRODUCT_KEY]: optionData.id }
+    }
+
     const id = typeof data.pickup_point_id === "string" ? data.pickup_point_id.trim() : ""
     if (!id) {
       throw new MedusaError(
@@ -109,7 +126,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
     }
 
     // Only what the plugin checked is stored: other keys sent by the storefront are dropped.
-    return { pickup_point_id: id, pickup_point: point }
+    return { pickup_point_id: id, pickup_point: point, [PRODUCT_KEY]: PICKUP_POINT_PARCEL }
   }
 
   async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {
@@ -133,38 +150,62 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
       return { data: { ...data, booked_with_matkahuolto: false }, labels: [] }
     }
 
+    const product = methodProduct(data)
+    if (!product) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "This order's Matkahuolto shipping method doesn't say which parcel to book. Open the order " +
+          'in the admin and choose "Work out services".'
+      )
+    }
+
     const pickupPointId = typeof data.pickup_point_id === "string" ? data.pickup_point_id : ""
-    if (!pickupPointId) {
+    if (product === PICKUP_POINT_PARCEL && !pickupPointId) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "This order has no Matkahuolto pickup point, so the shipment can't be booked"
       )
     }
 
-    const services = savedServices(data)
-    if (!services) {
+    const saved = savedServices(data)
+    if (!saved) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "This order's Matkahuolto additional services haven't been worked out yet, so the shipment " +
           'can\'t be booked. Open the order in the admin and choose "Work out services".'
       )
     }
+    const services = servicesForProduct(product, saved)
 
     const weightKg = shipmentWeightKg(items, order as Parameters<typeof shipmentWeightKg>[1], booking.weightUnit)
     const address = fulfillment.delivery_address ?? ({} as Partial<FulfillmentDTO["delivery_address"]>)
+    if (product !== PICKUP_POINT_PARCEL) {
+      const missing = [
+        [address.address_1, "street address"],
+        [address.postal_code, "postal code"],
+        [address.city, "city"],
+      ].find(([value]) => !value?.trim())
+      if (missing) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          `The shipping address has no ${missing[1]}, so the parcel can't be booked`
+        )
+      }
+    }
     const customer = (order as { customer?: { email?: string | null } | null } | undefined)?.customer
     const orderNumber = (order as { custom_display_id?: string | null } | undefined)?.custom_display_id ?? order?.display_id
 
     const shipment = await this.shipments_.book(
       buildShipmentRequest({
         booking,
-        product: "pickup_point_parcel",
+        product,
         pickupPointId,
         receiver: {
           name:
             [address.first_name, address.last_name].filter(Boolean).join(" ").trim() ||
             address.company ||
             "",
+          company: address.company ?? undefined,
           phone: address.phone ?? undefined,
           email: order?.email ?? customer?.email ?? undefined,
           address: {
@@ -188,6 +229,7 @@ class MatkahuoltoFulfillmentProviderService extends AbstractFulfillmentProviderS
           shipment_number: shipment.shipmentNumber,
           parcel_numbers: shipment.parcelNumbers,
           additional_services: services,
+          product,
         },
         ...(shipment.label
           ? { matkahuolto_label_pdf: { file_name: shipment.label.fileName, base64: shipment.label.base64 } }

@@ -1,3 +1,4 @@
+import { isOutgoingProduct, PRODUCT_KEY } from "./products"
 import {
   type AdditionalServiceCode,
   combineServices,
@@ -86,8 +87,15 @@ export async function saveOrderServices(
       services = combineServices(selectedServices(option?.data?.[SERVICES_KEY]), productServices)
     }
     all.push(services)
-    if (!saved || services.join() !== saved.join()) {
-      updates.push({ id: method.id, data: { ...(method.data ?? {}), [SERVICES_KEY]: services } })
+    // Booking reads which parcel to book from the method: it is saved here too, from the shipping
+    // option, for methods that didn't get it at checkout.
+    const optionProduct = matkahuoltoOptions.get(method.shipping_option_id!)?.data?.id
+    const product = method.data?.[PRODUCT_KEY] === undefined && isOutgoingProduct(optionProduct) ? optionProduct : undefined
+    if (!saved || services.join() !== saved.join() || product) {
+      updates.push({
+        id: method.id,
+        data: { ...(method.data ?? {}), [SERVICES_KEY]: services, ...(product ? { [PRODUCT_KEY]: product } : {}) },
+      })
     }
   }
 

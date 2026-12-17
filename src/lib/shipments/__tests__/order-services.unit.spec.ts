@@ -36,8 +36,56 @@ describe("saveOrderServices", () => {
     await expect(saveOrderServices("order_1", d)).resolves.toEqual(["EK", "IR18"])
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"] } },
+      {
+        id: "sm_1",
+        data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel" },
+      },
     ])
+  })
+
+  it("saves which parcel to book from the shipping option, for a method without it", async () => {
+    const homeOption = { id: "so_3", provider_id: "matkahuolto_matkahuolto", data: { id: "home_parcel" } }
+    const d = deps({ ...order, shipping_methods: [{ id: "sm_3", shipping_option_id: "so_3", data: {} }] }, [homeOption])
+
+    await saveOrderServices("order_1", d)
+
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
+      { id: "sm_3", data: { matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "home_parcel" } },
+    ])
+  })
+
+  it("changes nothing on a method that has its services and parcel already", async () => {
+    const d = deps({
+      ...order,
+      shipping_methods: [
+        { id: "sm_1", shipping_option_id: "so_1", data: { matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel" } },
+      ],
+    })
+
+    await saveOrderServices("order_1", d)
+
+    expect(d.orders.updateOrderShippingMethods).not.toHaveBeenCalled()
+  })
+
+  it("adds the parcel to a method that has its services but not the parcel", async () => {
+    const d = deps({
+      ...order,
+      shipping_methods: [{ id: "sm_1", shipping_option_id: "so_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"] } }],
+    })
+
+    await saveOrderServices("order_1", d)
+
+    expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK"], matkahuolto_product: "pickup_point_parcel" } },
+    ])
+  })
+
+  it("saves no parcel when the shipping option doesn't name one", async () => {
+    const d = deps(order, [{ ...matkahuoltoOption, data: { matkahuolto_services: { EK: true } } }])
+
+    await saveOrderServices("order_1", d)
+
+    expect(d.orders.updateOrderShippingMethods.mock.calls[0][0][0].data).not.toHaveProperty("matkahuolto_product")
   })
 
   it("saves services only on the Matkahuolto shipping method", async () => {
@@ -83,8 +131,8 @@ describe("saveOrderServices", () => {
     await expect(saveOrderServices("order_1", d)).resolves.toEqual(["EK", "SP1", "IR18"])
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"] } },
-      { id: "sm_3", data: { pickup_point_id: "4001", matkahuolto_services: ["SP1", "IR18"] } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["EK", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
+      { id: "sm_3", data: { pickup_point_id: "4001", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
     ])
   })
 
@@ -92,13 +140,13 @@ describe("saveOrderServices", () => {
     const d = deps({
       ...order,
       items: [product({ IR18: true })],
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"] } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel" } }],
     })
 
     await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["SP1", "IR18"])
 
     expect(d.orders.updateOrderShippingMethods).toHaveBeenCalledWith([
-      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["SP1", "IR18"] } },
+      { id: "sm_1", data: { pickup_point_id: "8149", matkahuolto_services: ["SP1", "IR18"], matkahuolto_product: "pickup_point_parcel" } },
     ])
   })
 
@@ -106,7 +154,7 @@ describe("saveOrderServices", () => {
     const d = deps({
       ...order,
       items: [product({ IR18: true })],
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["IR18"] } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["IR18"], matkahuolto_product: "pickup_point_parcel" } }],
     })
 
     await expect(saveOrderServices("order_1", d, { addNewItems: true })).resolves.toEqual(["IR18"])
@@ -116,7 +164,7 @@ describe("saveOrderServices", () => {
   it("keeps services already saved", async () => {
     const d = deps({
       ...order,
-      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"] } }],
+      shipping_methods: [{ ...order.shipping_methods[0], data: { pickup_point_id: "8149", matkahuolto_services: ["SP1"], matkahuolto_product: "pickup_point_parcel" } }],
     })
 
     await expect(saveOrderServices("order_1", d)).resolves.toEqual(["SP1"])

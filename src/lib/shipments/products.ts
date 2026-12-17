@@ -18,3 +18,17 @@ export function isOutgoingProduct(value: unknown): value is OutgoingProduct {
 export function servicesForProduct(product: OutgoingProduct, services: AdditionalServiceCode[]): AdditionalServiceCode[] {
   return product === "pickup_point_parcel" ? services : services.filter((code) => code !== "SP1")
 }
+
+/** The shipping-method key that says which parcel to book. */
+export const PRODUCT_KEY = "matkahuolto_product"
+
+/**
+ * The parcel a shipping method books: the product saved on it, or a pickup-point parcel for a
+ * method with only a pickup point (saved before home delivery existed). Null if neither.
+ */
+export function methodProduct(data: Record<string, unknown> | null | undefined): OutgoingProduct | null {
+  const saved = data?.[PRODUCT_KEY]
+  if (isOutgoingProduct(saved)) return saved
+  if (saved === undefined && typeof data?.pickup_point_id === "string" && data.pickup_point_id) return "pickup_point_parcel"
+  return null
+}

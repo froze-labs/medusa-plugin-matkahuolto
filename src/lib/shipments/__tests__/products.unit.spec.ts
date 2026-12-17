@@ -1,4 +1,4 @@
-import { isOutgoingProduct, OUTGOING_PRODUCTS, servicesForProduct } from "../products"
+import { isOutgoingProduct, methodProduct, OUTGOING_PRODUCTS, servicesForProduct } from "../products"
 
 describe("outgoing products", () => {
   it("maps each option to Matkahuolto's product code", () => {
@@ -17,5 +17,21 @@ describe("outgoing products", () => {
     expect(servicesForProduct("home_parcel", ["EK", "SP1", "IR18"])).toEqual(["EK", "IR18"])
     expect(servicesForProduct("business_parcel", ["SP1"])).toEqual([])
     expect(servicesForProduct("pickup_point_parcel", ["EK", "SP1"])).toEqual(["EK", "SP1"])
+  })
+})
+
+describe("methodProduct", () => {
+  it("reads the parcel saved on the shipping method", () => {
+    expect(methodProduct({ matkahuolto_product: "business_parcel", pickup_point_id: "7" })).toBe("business_parcel")
+  })
+
+  it("treats a method with only a pickup point, from before home delivery existed, as a pickup-point parcel", () => {
+    expect(methodProduct({ pickup_point_id: "8149" })).toBe("pickup_point_parcel")
+  })
+
+  it("is null when the method says neither", () => {
+    expect(methodProduct({})).toBeNull()
+    expect(methodProduct({ matkahuolto_product: "return_parcel" })).toBeNull()
+    expect(methodProduct(null)).toBeNull()
   })
 })
