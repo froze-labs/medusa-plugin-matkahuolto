@@ -40,7 +40,7 @@ The plugin books pickup-point parcels with Matkahuolto when a fulfillment is cre
 | Tracking events for notification plugins (e.g. "ready to be collected") | 🚧 |
 | Shipment booking from the Medusa admin | ✅ |
 | Labels as PDF (A5 or 100 × 150 mm) | ✅ |
-| Labels for many orders at once | ⏳ |
+| Labels for many orders at once | ✅ |
 | Multi-parcel shipments | ⏳ |
 | Return shipments with a label or an activation code | ✅ |
 | Additional services: handle with care, extended storage, age verification | ✅ |
@@ -289,6 +289,28 @@ Medusa's File Module and gives it to admin users through
   own handler to that hook.
 - Labels are stored for fulfillments created from an order, as in the Medusa admin.
 
+##### Labels for many orders
+
+The **Matkahuolto labels** page, under **Orders** in the admin sidebar, prints many labels at
+once. It lists the Matkahuolto shipments booked in the last 30 days, newest first, with the order,
+the customer, the shipment number and whether the label has been printed.
+
+- **Not printed** (the default) shows the labels not printed yet; **All** shows every shipment.
+- Labels not printed yet start ticked, up to 100, lowest order numbers first. Tick or untick any
+  of them, then click
+  **Download labels**: you get one PDF with each label on its own page, in order-number order,
+  up to 100 labels at a time.
+- The labels in the PDF are marked printed. A label downloaded from its order page is marked
+  printed too. Printed labels can be printed again from **All**.
+- On the order list page, a line says how many labels aren't printed yet, with a link to the
+  page. Medusa shows it above the list in versions before 2.23. From 2.23, where admin users can
+  arrange the page's sections, it starts below the list and can be moved.
+- The combined PDF is sent straight to the browser and not stored.
+
+The page uses two admin routes: `GET /admin/matkahuolto/labels?printed=false|all` lists the
+shipments, and `POST /admin/matkahuolto/labels/print` with `{ "fulfillment_ids": [...] }` returns
+the PDF.
+
 #### Additional services
 
 Matkahuolto can add services to a parcel. The plugin offers those that suit pickup-point parcels:
@@ -433,6 +455,11 @@ Booking and labels:
   `fulfillmentCreated` hook, so your project can't add its own handler to that hook.
 - With Medusa's default local File Module provider, labels are served publicly under `/static`.
   Use a provider that keeps private files private, such as S3, in production.
+- The **Matkahuolto labels** page lists shipments booked in the last 30 days. Download older
+  labels from their order page.
+- A label counts as printed once it has been downloaded, by any admin user. If a download fails
+  on the way, print the labels again from **All**. If a label can't be marked printed, the PDF is
+  still given and the server logs which label it was; it stays under **Not printed**.
 
 Returns:
 
@@ -538,11 +565,11 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking |
-| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, services, returns) and the storefront returns check |
+| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking, combining labels into one PDF |
+| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, printing many labels, services, returns) and the storefront returns check |
 | `src/jobs` | Scheduled jobs (planned: tracking) |
 | `src/workflows` | Workflows and the workflow hook that stores labels |
-| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, shipments and return parcels; additional services on products and stock locations |
+| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, shipments and return parcels; additional services on products and stock locations; the unprinted-labels line above the order list. Admin page: **Matkahuolto labels** |
 | `src/subscribers` | Saves a new order's additional services; books return parcels |
 | `src/modules`, `src/links` | Data models, module links |
 | `integration-tests` | Tests that run the Fulfillment Module against Postgres |
