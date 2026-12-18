@@ -35,9 +35,9 @@ The plugin books every parcel below with Matkahuolto when a fulfillment is creat
 | Pickup-point filters (parcel lockers only, no outdoor lockers, ...) | ✅ |
 | Chosen pickup point checked at checkout and saved on the order | ✅ |
 | Pickup point shown on the order in the Medusa admin | ✅ |
-| Parcel tracking: orders marked delivered automatically | 🚧 |
-| Tracking events shown on the order in the Medusa admin | 🚧 |
-| Tracking events for notification plugins (e.g. "ready to be collected") | 🚧 |
+| Parcel tracking: orders marked delivered automatically | ✅ ¹ |
+| Tracking events shown on the order in the Medusa admin | ✅ ¹ |
+| Tracking events for notification plugins (e.g. "ready to be collected") | ✅ ¹ |
 | Shipment booking from the Medusa admin | ✅ |
 | Labels as PDF (A5 or 100 × 150 mm) | ✅ |
 | Labels for many orders at once | ✅ |
@@ -49,6 +49,9 @@ The plugin books every parcel below with Matkahuolto when a fulfillment is creat
 | Cancelling a booked shipment | ✅ |
 | Shipping prices calculated by Matkahuolto | ❓ |
 
+¹ Built from Matkahuolto's API description and not yet verified against the live tracking
+service. See [Tracking](#tracking).
+
 ## Requirements
 
 - Medusa 2.20 or later
@@ -59,7 +62,9 @@ The plugin books every parcel below with Matkahuolto when a fulfillment is creat
   - a weight on every product variant you ship (see [Weights](#weights));
   - a File Module provider for the labels (see [Labels](#labels)).
 - For tracking: a tracking username and password, which Matkahuolto creates on request. They
-  are separate from the client ID and secret.
+  are separate from the client ID and secret. For now these are the user ID and password of
+  Matkahuolto's older XML tracking service, which the v5 tracking endpoint still accepts;
+  Matkahuolto plans to replace them (see [Tracking](#tracking)).
 
 ## Installation
 
@@ -155,6 +160,13 @@ module.exports = defineConfig({
 Medusa stores the provider as `matkahuolto_matkahuolto` (`<identifier>_<id>`). Enable it for a
 stock location in the Medusa admin before creating shipping options with it.
 
+Then run the database migrations, after installing and after every update. Tracking keeps its
+events in tables of its own:
+
+```bash
+npx medusa db:migrate
+```
+
 ## Configuration
 
 | Option | Required | Description |
@@ -170,8 +182,8 @@ stock location in the Medusa admin before creating shipping options with it.
 | `booking.weightUnit` | For booking | `"g"` or `"kg"`: the unit your product variants' weights are in. Medusa does not fix one. |
 | `booking.labelSize` | No | `"PDF_10x15"` (100 × 150 mm, default) or `"PDF_A5"`. |
 | `returns.allowCustomerReturns` | No | `true` lets customers start Matkahuolto returns themselves in the storefront. Defaults to `false`: storefront returns that use a Matkahuolto return parcel are refused, and only admin users create them. See [Returns](#returns). |
-| `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
-| `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
+| `tracking.username` | For tracking | Tracking user ID from Matkahuolto (for now, the one for its older XML tracking service). Leave `tracking` out to turn tracking off. |
+| `tracking.password` | For tracking | The password for that tracking user ID. |
 
 Medusa refuses to start if the options are invalid, with a message naming each problem, such as
 `Matkahuolto plugin: invalid options: environment: required`. Messages never include option
@@ -521,6 +533,82 @@ complete shipping address.
 Without the `booking` options, returns that use a Matkahuolto return parcel are recorded in Medusa
 only (`not_booked`). Book them in Matkahuolto's own service.
 
+### Tracking
+
+With the `tracking` option set, a scheduled job asks Matkahuolto every 30 minutes for the events
+of each outgoing shipment booked in the last 60 days that isn't delivered or cancelled in Medusa.
+New events are stored, and:
+
+- The fulfillment is marked delivered once **every** parcel of the shipment has been collected or
+  delivered. A parcel that has only reached the pickup point doesn't count.
+- Each time a shipment's status rises, the plugin emits an event (below).
+- A parcel returned to the sender, a cancelled delivery or a failed delivery is recorded and
+  announced, but nothing on the order changes: what to do next is your call.
+
+The job never marks fulfillments shipped: in Medusa that can email the customer, so it stays your
+choice. Return parcels aren't tracked yet.
+
+#### Tracking credentials
+
+Tracking doesn't use the client ID and secret. Matkahuolto's tracking endpoint takes a user ID and
+password, sent as HTTP Basic authentication, and for now these are the credentials of its older
+XML tracking service: ask Matkahuolto for them and put them in `tracking.username` and
+`tracking.password`. Matkahuolto has said it will update this sign-in in future; the plugin will
+follow when it does, so check the changelog when you update.
+
+#### On the order page
+
+The **Matkahuolto tracking** panel shows each shipment's status and its events, newest first.
+**Check now** asks Matkahuolto straight away instead of waiting for the job.
+
+#### Events for notifications
+
+| Event | When |
+| --- | --- |
+| `matkahuolto.shipment_registered` | Matkahuolto has the shipment's details |
+| `matkahuolto.shipment_in_transit` | The parcels are on their way |
+| `matkahuolto.shipment_ready_for_pickup` | Every parcel can be collected from the pickup point |
+| `matkahuolto.shipment_delivered` | Every parcel has been collected or delivered |
+| `matkahuolto.shipment_delivery_failed` | A delivery failed and a parcel was taken to the branch office |
+| `matkahuolto.shipment_returned` | A parcel wasn't collected and goes back to the sender |
+| `matkahuolto.shipment_cancelled` | The delivery was cancelled |
+
+Each is emitted at most once per shipment, and never for a status lower than one already
+announced: a late scan doesn't send "in transit" again after "ready for pickup". The data:
+
+```ts
+{
+  order_id: string
+  fulfillment_id: string
+  shipment_number: string
+  status: string // e.g. "ready_for_pickup"
+  code: string // Matkahuolto's event code
+  occurred_at: string // ISO time of the event
+  parcel_count: number
+  place?: string // the pickup point, for ready_for_pickup
+  stored_until?: string // last day to collect, for ready_for_pickup, when Matkahuolto gives it
+}
+```
+
+For example, to tell the customer their parcel can be collected:
+
+```ts
+// src/subscribers/parcel-ready.ts
+import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
+
+export default async function parcelReady({
+  event: { data },
+  container,
+}: SubscriberArgs<{ order_id: string; place?: string; stored_until?: string }>) {
+  // Look up the order and send the email with your notification provider.
+}
+
+export const config: SubscriberConfig = { event: "matkahuolto.shipment_ready_for_pickup" }
+```
+
+The events are stored in the plugin's own tables. A read-only link makes a fulfillment's events
+available to `query.graph` as `tracking_events`.
+
 ## Known limitations
 
 Booking and labels:
@@ -627,6 +715,19 @@ Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in p
 - The booking doesn't check that a pickup point accepts dangerous goods, as the saved pickup point
   doesn't say; use the `dangerous_goods` and `limited_quantity` search filters at checkout.
 
+Tracking:
+
+- Tracking hasn't been verified against real tracking events yet: the sandbox accepts the
+  tracking sign-in but has returned no events, even for shipments booked there. Event times
+  without a time zone are read as Finnish time.
+- Tracking signs in with Matkahuolto's older XML tracking credentials, which Matkahuolto plans to
+  replace. The options may change when it does.
+- Return parcels aren't tracked.
+- Parcels to Sweden may have no events, as Bring carries them.
+- The fulfillment's tracking link stays empty.
+- If several Medusa workers run the job at the same moment, a status can be announced twice.
+- Shipments booked more than 60 days ago are no longer looked up.
+
 ## Local development
 
 ```bash
@@ -673,14 +774,14 @@ Add a changeset with `npx changeset` in any pull request that changes the publis
 | Path | Contents |
 | --- | --- |
 | `src/providers/matkahuolto` | The fulfillment provider (`identifier: "matkahuolto"`) |
-| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking (several parcels, dangerous goods), combining labels into one PDF |
-| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, printing many labels, services, returns, multi-parcel fulfillments), the storefront returns check and the dangerous-goods refresh before Medusa's fulfillments |
-| `src/jobs` | Scheduled jobs (planned: tracking) |
+| `src/lib` | Options, the Matkahuolto API client (access tokens), the pickup-point search, shipment and return booking (several parcels, dangerous goods), combining labels into one PDF, the tracking client and sync |
+| `src/api` | Store API routes (pickup-point search, return parcels), admin API routes (label download, printing many labels, services, returns, multi-parcel fulfillments, tracking), the storefront returns check and the dangerous-goods refresh before Medusa's fulfillments |
+| `src/jobs` | The tracking job |
 | `src/workflows` | Workflows and the workflow hook that stores labels |
-| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, dangerous goods, shipments, return parcels and the multi-parcel drawer; additional services and dangerous goods on products, additional services on stock locations; the unprinted-labels line above the order list. Admin page: **Matkahuolto labels** |
+| `src/admin` | Admin widgets: the order's pickup point, opening hours, services, dangerous goods, shipments, tracking, return parcels and the multi-parcel drawer; additional services and dangerous goods on products, additional services on stock locations; the unprinted-labels line above the order list. Admin page: **Matkahuolto labels** |
 | `src/subscribers` | Saves a new order's additional services and dangerous goods; books return parcels |
-| `src/modules`, `src/links` | Data models, module links |
-| `integration-tests` | Tests that run the Fulfillment Module against Postgres |
+| `src/modules`, `src/links` | The tracking module (events and announced statuses) and its read-only link to fulfillments |
+| `integration-tests` | Tests that run the Fulfillment Module and the tracking module against Postgres |
 
 ## Support
 

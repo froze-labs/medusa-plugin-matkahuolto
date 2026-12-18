@@ -45,7 +45,10 @@ const optionsSchema = z.strictObject({
   clientSecret: nonEmpty,
   /** Which Matkahuolto servers to use. Required, so nobody books live parcels by accident. */
   environment: z.enum(["test", "production"]),
-  /** Credentials for the tracking service, created by Matkahuolto on request. */
+  /**
+   * Credentials for the tracking service, created by Matkahuolto on request. For now these are
+   * the user ID and password of its older XML tracking service; Matkahuolto plans to replace them.
+   */
   tracking: z
     .strictObject({
       username: nonEmpty,
@@ -78,7 +81,7 @@ export function customerReturnsAllowed(options: MatkahuoltoOptions): boolean {
  * but never includes option values, which may be secrets.
  */
 export function parseMatkahuoltoOptions(input: unknown): MatkahuoltoOptions {
-  const options = input ?? {}
+  const options = withoutMedusaSettings(input ?? {})
   const result = optionsSchema.safeParse(options)
 
   if (!result.success) {
@@ -92,6 +95,16 @@ export function parseMatkahuoltoOptions(input: unknown): MatkahuoltoOptions {
   }
 
   return result.data
+}
+
+/**
+ * Medusa hands the plugin's options object to each of the plugin's modules (the tracking module)
+ * and adds its own `database` settings to it, in place. They aren't the merchant's options.
+ */
+function withoutMedusaSettings(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input) || !("database" in input)) return input
+  const { database: _database, ...rest } = input as Record<string, unknown>
+  return rest
 }
 
 // What each option must be, for messages about a value of the wrong type.

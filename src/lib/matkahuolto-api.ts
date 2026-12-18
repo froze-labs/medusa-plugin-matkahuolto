@@ -5,6 +5,11 @@ const BASE_URLS: Record<MatkahuoltoOptions["environment"], string> = {
   production: "https://api.matkahuolto.fi/api/e-public-api/v5",
 }
 
+/** The v5 API's base URL for the plugin's `environment` option. */
+export function matkahuoltoBaseUrl(environment: MatkahuoltoOptions["environment"]): string {
+  return BASE_URLS[environment]
+}
+
 // Ask for a new token this long before the old one expires.
 const TOKEN_MARGIN_MS = 60 * 1000
 
@@ -47,7 +52,7 @@ export class MatkahuoltoApiClient {
   private pendingToken?: Promise<string>
 
   constructor(options: MatkahuoltoApiClientOptions) {
-    this.baseUrl = BASE_URLS[options.environment]
+    this.baseUrl = matkahuoltoBaseUrl(options.environment)
     this.clientId = options.clientId
     this.clientSecret = options.clientSecret
     this.fetch = options.fetch ?? globalThis.fetch
