@@ -71,6 +71,41 @@ describe("MatkahuoltoTrackingClient", () => {
     await expect(client(fakeFetch(200, JSON.stringify({ events: [] }))).track(["MH1"])).resolves.toEqual([])
   })
 
+  it("logs the reply's errors list as a warning and still returns its events", async () => {
+    const logger = { warn: jest.fn() }
+    const body = JSON.stringify({
+      events: [event],
+      errors: [{ errorId: "e1", errorCode: "404", errorText: "Shipment not found" }],
+    })
+    const tracking = new MatkahuoltoTrackingClient({
+      environment: "test",
+      username: "user",
+      password: "pass",
+      fetch: fakeFetch(200, body) as any,
+      logger: logger as any,
+    })
+
+    const events = await tracking.track(["MH1", "MH2"])
+
+    expect(events).toHaveLength(1)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    expect(logger.warn.mock.calls[0][0]).toContain("404 Shipment not found")
+  })
+
+  it("logs nothing for an empty errors list", async () => {
+    const logger = { warn: jest.fn() }
+    const tracking = new MatkahuoltoTrackingClient({
+      environment: "test",
+      username: "user",
+      password: "pass",
+      fetch: fakeFetch(200, JSON.stringify({ events: [], errors: [] })) as any,
+      logger: logger as any,
+    })
+
+    await expect(tracking.track(["MH1"])).resolves.toEqual([])
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
   it("throws MatkahuoltoRequestError when the network fails", async () => {
     const fetch = jest.fn().mockRejectedValue(new Error("socket hang up"))
     await expect(client(fetch).track(["MH1"])).rejects.toBeInstanceOf(MatkahuoltoRequestError)

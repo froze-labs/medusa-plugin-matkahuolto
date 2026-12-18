@@ -62,7 +62,9 @@ service. See [Tracking](#tracking).
   - a weight on every product variant you ship (see [Weights](#weights));
   - a File Module provider for the labels (see [Labels](#labels)).
 - For tracking: a tracking username and password, which Matkahuolto creates on request. They
-  are separate from the client ID and secret.
+  are separate from the client ID and secret. For now these are the user ID and password of
+  Matkahuolto's older XML tracking service, which the v5 tracking endpoint still accepts;
+  Matkahuolto plans to replace them (see [Tracking](#tracking)).
 
 ## Installation
 
@@ -180,8 +182,8 @@ npx medusa db:migrate
 | `booking.weightUnit` | For booking | `"g"` or `"kg"`: the unit your product variants' weights are in. Medusa does not fix one. |
 | `booking.labelSize` | No | `"PDF_10x15"` (100 × 150 mm, default) or `"PDF_A5"`. |
 | `returns.allowCustomerReturns` | No | `true` lets customers start Matkahuolto returns themselves in the storefront. Defaults to `false`: storefront returns that use a Matkahuolto return parcel are refused, and only admin users create them. See [Returns](#returns). |
-| `tracking.username` | For tracking | Tracking service username from Matkahuolto. Leave `tracking` out to turn tracking off. |
-| `tracking.password` | For tracking | Tracking service password from Matkahuolto. |
+| `tracking.username` | For tracking | Tracking user ID from Matkahuolto (for now, the one for its older XML tracking service). Leave `tracking` out to turn tracking off. |
+| `tracking.password` | For tracking | The password for that tracking user ID. |
 
 Medusa refuses to start if the options are invalid, with a message naming each problem, such as
 `Matkahuolto plugin: invalid options: environment: required`. Messages never include option
@@ -546,6 +548,14 @@ New events are stored, and:
 The job never marks fulfillments shipped: in Medusa that can email the customer, so it stays your
 choice. Return parcels aren't tracked yet.
 
+#### Tracking credentials
+
+Tracking doesn't use the client ID and secret. Matkahuolto's tracking endpoint takes a user ID and
+password, sent as HTTP Basic authentication, and for now these are the credentials of its older
+XML tracking service: ask Matkahuolto for them and put them in `tracking.username` and
+`tracking.password`. Matkahuolto has said it will update this sign-in in future; the plugin will
+follow when it does, so check the changelog when you update.
+
 #### On the order page
 
 The **Matkahuolto tracking** panel shows each shipment's status and its events, newest first.
@@ -707,8 +717,11 @@ Seen in Matkahuolto's test environment (the sandbox), and not yet confirmed in p
 
 Tracking:
 
-- Tracking hasn't been verified against Matkahuolto's live tracking service yet. Event times
+- Tracking hasn't been verified against real tracking events yet: the sandbox accepts the
+  tracking sign-in but has returned no events, even for shipments booked there. Event times
   without a time zone are read as Finnish time.
+- Tracking signs in with Matkahuolto's older XML tracking credentials, which Matkahuolto plans to
+  replace. The options may change when it does.
 - Return parcels aren't tracked.
 - Parcels to Sweden may have no events, as Bring carries them.
 - The fulfillment's tracking link stays empty.

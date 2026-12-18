@@ -45,7 +45,10 @@ const optionsSchema = z.strictObject({
   clientSecret: nonEmpty,
   /** Which Matkahuolto servers to use. Required, so nobody books live parcels by accident. */
   environment: z.enum(["test", "production"]),
-  /** Credentials for the tracking service, created by Matkahuolto on request. */
+  /**
+   * Credentials for the tracking service, created by Matkahuolto on request. For now these are
+   * the user ID and password of its older XML tracking service; Matkahuolto plans to replace them.
+   */
   tracking: z
     .strictObject({
       username: nonEmpty,

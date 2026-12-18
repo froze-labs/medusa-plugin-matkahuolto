@@ -99,8 +99,23 @@ export class MatkahuoltoTrackingClient {
     if (!Array.isArray((reply as { events?: unknown } | null)?.events)) {
       throw new MatkahuoltoRequestError("Matkahuolto tracking reply had no events list")
     }
+    logReplyErrors(reply, this.logger)
     return parseTrackingEvents(reply, this.logger)
   }
+}
+
+/**
+ * A 200 reply also carries an `errors` list (seen in the sandbox, not in the spec), presumably
+ * for numbers it couldn't look up. The events still count, so the errors are only logged.
+ */
+function logReplyErrors(reply: unknown, logger?: Logger): void {
+  const errors = (reply as { errors?: unknown }).errors
+  if (!Array.isArray(errors) || errors.length === 0) return
+  const described = errors.map((error) => {
+    const { errorCode, errorText } = (error ?? {}) as Record<string, unknown>
+    return [text(errorCode), text(errorText)].filter(Boolean).join(" ") || "(no details)"
+  })
+  logger?.warn(`Matkahuolto tracking reply listed errors: ${described.join("; ")}`)
 }
 
 /**
